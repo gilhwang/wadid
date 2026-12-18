@@ -4,75 +4,65 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wadid docs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root {
-    color-scheme: light;
-    --bg: #ffffff;
-    --panel: #f6f8fa;
-    --text: #1f2328;
-    --muted: #6e7781;
-    --border: #d0d7de;
-    --accent: #0969da;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      color-scheme: dark;
-      --bg: #0d1117;
-      --panel: #161b22;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --border: #30363d;
-      --accent: #4493f8;
-    }
-  }
-  :root[data-theme="dark"] {
-    color-scheme: dark;
-    --bg: #0d1117;
-    --panel: #161b22;
-    --text: #e6edf3;
-    --muted: #8b949e;
-    --border: #30363d;
-    --accent: #4493f8;
-  }
+/* Same tokens and type as docs/example/wadid-example.html. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#111a33,#e6eaf5);--muted:light-dark(#5b6785,#9aa6c6);
+--band:#0b1f4b;--panel:light-dark(#f3f5fa,#0c1834);--line:light-dark(#d5dbea,#25335c);--dot:light-dark(#dde2ee,#16244a);
+--card:light-dark(#ffffff,#0b1631);--acc:light-dark(#e0115f,#ff4d8d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip;display:grid;grid-template-rows:auto minmax(0,1fr)}
+a{color:inherit}
+a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
-  }
-  main { max-width: 860px; margin: 0 auto; padding: 40px 16px 64px; }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  h1 { font-size: 28px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 32px; }
-  h2 {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--muted);
-    margin: 28px 0 8px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-  li { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; border-top: 1px solid var(--border); }
-  li:first-child { border-top: none; }
-  li:hover { background: var(--panel); }
-  li a { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-  .size { color: var(--muted); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .status { color: var(--muted); }
-  footer { margin-top: 40px; color: var(--muted); font-size: 14px; }
+.band{background:var(--band);color:#fff;padding:14px max(16px,2.4vw) 16px}
+.top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;font-size:14px;color:#b9c4e2}
+.brand{font:800 22px "Red Hat Display",sans-serif;color:#fff;letter-spacing:-.01em}
+.top a{margin-left:auto;font-size:13px;color:#9fb0da;text-decoration:none}
+.top a:hover{color:#fff;text-decoration:underline}
+h1{font:700 clamp(24px,3.2vw,36px)/1.08 "Red Hat Display",sans-serif;margin:10px 0 8px;color:#fff}
+.meta{font-size:14px;color:#c7d0ea;display:flex;flex-wrap:wrap;gap:4px 16px}
+.meta code{font:500 13px ui-monospace,monospace;color:#fff}
+.figs{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:12px}
+.figs:empty{display:none}
+.fig b{display:block;font:800 26px/1.05 "Red Hat Display",sans-serif;color:#fff}
+.fig span{font-size:13px;color:#b9c4e2}
+
+main{background-color:var(--bg);background-image:radial-gradient(var(--dot) 1.1px,transparent 1.4px);background-size:22px 22px;padding:28px max(16px,2.4vw) 48px}
+.col{max-width:860px;margin:0 auto;display:grid;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h2{font:700 17px "Red Hat Display",sans-serif;margin:0 0 8px;display:flex;align-items:baseline;gap:10px}
+.card h2 code{font:600 14px ui-monospace,monospace;overflow-wrap:anywhere}
+.card h2 small{margin-left:auto;font:400 13px "Red Hat Text",sans-serif;color:var(--muted)}
+.row{display:flex;gap:10px;align-items:baseline;padding:7px 4px;min-height:40px;border-radius:6px;font-size:15px;text-decoration:none}
+.row:hover{background:var(--card);box-shadow:inset 3px 0 0 var(--acc)}
+.row b{flex:none;width:9px;height:9px;border-radius:50%;background:var(--acc);align-self:center}
+.row span{flex:1;font-weight:600;overflow-wrap:anywhere}
+.row small{color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.status{margin:0;color:var(--muted);font-size:15px}
+.status a{color:var(--acc)}
+footer{max-width:860px;margin:24px auto 0;font-size:13px;color:var(--muted)}
+footer a{color:var(--acc)}
 </style>
 </head>
 <body>
+<header class="band">
+ <div class="top"><span class="brand">wadid</span><span>What did you do??</span><a id="repo-top" href="https://github.com/gilhwang/wadid">gilhwang/wadid on GitHub</a></div>
+ <h1>Docs</h1>
+ <div class="meta"><span>HTML pages in <code>docs/</code>, served by GitHub Pages</span><span>Read live from the repository</span></div>
+ <div class="figs" id="figs"></div>
+</header>
+
 <main>
-  <h1>wadid docs</h1>
-  <p class="sub">HTML pages in <code>docs/</code>, rendered by GitHub Pages.</p>
-  <div id="list"><p class="status">Loading…</p></div>
-  <footer>
-    The list is read live from the repository, so new pages show up once they are pushed.
-    <a id="repo-link" href="https://github.com/gilhwang/wadid/tree/main/docs">Browse docs/ on GitHub</a>
-  </footer>
+ <div class="col" id="list"><section class="card"><p class="status">Loading…</p></section></div>
+ <footer>
+  New pages show up here once they are pushed.
+  <a id="repo-link" href="https://github.com/gilhwang/wadid/tree/main/docs">Browse docs/ on GitHub</a>
+ </footer>
 </main>
 <script>
   // Lists every .html file under docs/ (in any subdirectory) by reading the repo tree from the
@@ -100,9 +90,16 @@
     return e;
   }
 
+  function card(...children) {
+    return el("section", { className: "card" }, ...children);
+  }
+
   async function load() {
     const { owner, repo, branch } = repoFromLocation();
     const list = document.getElementById("list");
+    const top = document.getElementById("repo-top");
+    top.href = `https://github.com/${owner}/${repo}`;
+    top.textContent = `${owner}/${repo} on GitHub`;
     document.getElementById("repo-link").href = `https://github.com/${owner}/${repo}/tree/${branch}/docs`;
     try {
       const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`);
@@ -114,7 +111,7 @@
         .sort((a, b) => a.path.localeCompare(b.path));
 
       if (!pages.length) {
-        list.replaceChildren(el("p", { className: "status", textContent: "No HTML pages yet." }));
+        list.replaceChildren(card(el("p", { className: "status", textContent: "No HTML pages yet." })));
         return;
       }
 
@@ -127,27 +124,38 @@
         groups.get(dir).push(p);
       }
       const dirs = [...groups.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
+
+      const figs = [
+        [String(pages.length), pages.length === 1 ? "page" : "pages"],
+        [String(dirs.length), dirs.length === 1 ? "folder" : "folders"],
+        [formatSize(pages.reduce((s, p) => s + p.size, 0)), "total size"],
+      ];
+      document.getElementById("figs").replaceChildren(
+        ...figs.map(([v, l]) => el("div", { className: "fig" }, el("b", { textContent: v }), el("span", { textContent: l }))),
+      );
+
       list.replaceChildren(
-        ...dirs.flatMap((dir) => [
-          ...(dir ? [el("h2", { textContent: dir })] : []),
-          el(
-            "ul",
-            {},
-            ...groups.get(dir).map((p) =>
+        ...dirs.map((dir) => {
+          const items = groups.get(dir);
+          return card(
+            el("h2", {}, el("code", { textContent: `docs/${dir}` }),
+              el("small", { textContent: `${items.length} ${items.length === 1 ? "page" : "pages"}` })),
+            ...items.map((p) =>
               el(
-                "li",
-                {},
-                el("a", { href: p.path.split("/").map(encodeURIComponent).join("/"), textContent: p.path.slice(dir.length) }),
-                el("span", { className: "size", textContent: formatSize(p.size) }),
+                "a",
+                { className: "row", href: p.path.split("/").map(encodeURIComponent).join("/") },
+                el("b"),
+                el("span", { textContent: p.path.slice(dir.length) }),
+                el("small", { textContent: formatSize(p.size) }),
               ),
             ),
-          ),
-        ]),
+          );
+        }),
       );
     } catch (err) {
       list.replaceChildren(
-        el("p", { className: "status" }, `Couldn't load the file list (${err.message}). `,
-          el("a", { href: document.getElementById("repo-link").href, textContent: "Browse docs/ on GitHub instead." })),
+        card(el("p", { className: "status" }, `Couldn't load the file list (${err.message}). `,
+          el("a", { href: document.getElementById("repo-link").href, textContent: "Browse docs/ on GitHub instead." }))),
       );
     }
   }
