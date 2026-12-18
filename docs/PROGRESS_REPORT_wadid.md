@@ -22,6 +22,25 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 Newest first. Times are local (EST).
 
+### 2026-12-17 20:40
+`chore: push the viewer restyle and the pytorch example report to GitHub`
+- Committed and pushed to `main`. GitHub Pages republishes `docs/`, so the docs index now lists `example/wadid-b050bbc.html`.
+
+### 2026-12-17 20:39
+`docs: add the real pytorch PR #180455 report to docs/example/`
+- Re-rendered `wadid-b050bbc.html` from `wadid-pytorch-pr180455/graph.json` with the restyled viewer, and moved it to `docs/example/wadid-b050bbc.html` (3.9 MB). It sits next to the mock-up, and GitHub Pages lists it on the docs index.
+- `graph.json` stays in the git-ignored `wadid-pytorch-pr180455/`. The page opens in headless Chromium with no errors.
+
+### 2026-12-17 20:34
+`viewer: restyle the report to match docs/example/wadid-example.html`
+- **Look:** the example's `light-dark()` tokens, Red Hat Display/Text fonts (Google Fonts, falling back to `system-ui` offline) and magenta accent. Cytoscape can't read `light-dark()`, so `css()` resolves tokens through a hidden probe element, and Auto/Light/Dark switching still works.
+- **Header:** a navy band. Its top row has the repo and PR/commit links and the theme switch. Below it are the title as a large heading, head vs parent/merge-base SHAs and the author, then figures (lines added and deleted, files changed of total, and added/modified/deleted file counts). The brand stays off, as decided at 20:19.
+- **Control bar:** a System/Module/File segmented control that shows the current level until boxes are opened by hand, and pill toggles that now mean "show" (Full codebase, Tests, Docs, Generated & vendor) instead of "hide". The status key sits on the right. Keys 1–3 switch level and `f` fits.
+- **Map:** dotted background, with the breadcrumb (rooted at the repo name) and the −/Fit/+ zoom buttons floating over it. Fits keep clear of both.
+- **Boxes:** status fill and border, with unchanged boxes dashed, renamed dotted, and open boxes translucent. The selection is outlined in the accent color.
+- **Side panel:** example-style cards. "Repository" or "Selected …" shows a path, a status pill, line counts, an AI summary when present, "Most changed inside" churn-bar rows, and Expand/Collapse, diff and browse buttons. "Changed files" uses the same churn-bar rows, aligned with CSS subgrid.
+- Checked in headless Chromium on pytorch PR #180455 and commit `feb79813c1`: light, dark, forced dark, File level, panel row clicks, the full-codebase toggle and 390 px width (no horizontal overflow). No page errors, typecheck clean, and the 15 tests pass.
+
 ### 2026-12-17 20:26
 `docs: restyle docs/index.html to match the example report`
 - Uses the same tokens (`light-dark()` palette, magenta accent), Red Hat Display/Text fonts and navy band header as `docs/example/wadid-example.html`. The header has the "wadid / What did you do??" brand, a repo link, and figures for page count, folder count and total size.
