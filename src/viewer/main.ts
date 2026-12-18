@@ -233,7 +233,23 @@ function flatten(root: ElkNode): Item[] {
 
 // ---------- drawing ----------
 
-const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+// The tokens are light-dark() pairs, which canvas can't read, so resolve them through an element.
+const probe = document.createElement("i");
+probe.hidden = true;
+document.body.append(probe);
+function css(name: string) {
+  probe.style.color = `var(${name})`;
+  return getComputedStyle(probe).color;
+}
+
+// Fill and line tokens per status (renamed files draw like modified ones, with a dotted border).
+const COLORS: Record<Status, [fill: string, line: string]> = {
+  added: ["--add-bg", "--add"],
+  modified: ["--mod-bg", "--mod"],
+  renamed: ["--mod-bg", "--mod"],
+  deleted: ["--del-bg", "--del"],
+  unchanged: ["--card", "--un"],
+};
 
 function mixImage(id: string): string | null {
   const s = vs(id);
@@ -242,9 +258,9 @@ function mixImage(id: string): string | null {
   const total = added + modified + deleted || 1;
   let x = 0;
   const rects = [
-    [added, css("--added-line")],
-    [modified, css("--modified-line")],
-    [deleted, css("--deleted-line")],
+    [added, css("--add")],
+    [modified, css("--mod")],
+    [deleted, css("--del")],
   ]
     .filter(([v]) => (v as number) > 0)
     .map(([v, color]) => {
@@ -259,10 +275,10 @@ function mixImage(id: string): string | null {
 }
 
 function buildStyle(): cytoscape.StylesheetJson {
-  const statusRules = STATUSES.flatMap((s) => [
-    { selector: `node.st-${s}`, style: { "background-color": css(`--${s}-fill`), "border-color": css(`--${s}-line`) } },
-    { selector: `node.box.st-${s}`, style: { "background-color": css(`--${s}-box`) } },
-  ]);
+  const statusRules = STATUSES.map((s) => ({
+    selector: `node.st-${s}`,
+    style: { "background-color": css(COLORS[s][0]), "border-color": css(COLORS[s][1]) },
+  }));
   return [
     {
       selector: "node",
@@ -273,8 +289,8 @@ function buildStyle(): cytoscape.StylesheetJson {
         label: "data(label)",
         "font-family": getComputedStyle(document.body).fontFamily,
         "font-size": FONT,
-        "font-weight": 600,
-        color: css("--text"),
+        "font-weight": 700,
+        color: css("--ink"),
         "text-wrap": "wrap",
         "text-valign": "center",
         "text-halign": "center",
@@ -287,14 +303,14 @@ function buildStyle(): cytoscape.StylesheetJson {
       },
     },
     ...statusRules,
-    { selector: "node.st-unchanged", style: { color: css("--muted"), "font-weight": 500, "border-width": 1 } },
-    { selector: "node.k-file", style: { "corner-radius": "4" } },
-    { selector: "node.collapsed", style: { "border-width": 2.5 } },
+    { selector: "node.st-unchanged", style: { color: css("--muted"), "font-weight": 600, "border-width": 1.3, "border-style": "dashed" } },
+    { selector: "node.k-file", style: { "corner-radius": "6" } },
+    { selector: "node.collapsed", style: { "border-width": 2.2 } },
     { selector: "node.collapsed.st-unchanged", style: { "border-width": 1.5 } },
-    { selector: "node.st-renamed", style: { "border-style": "dashed" } },
+    { selector: "node.st-renamed", style: { "border-style": "dotted" } },
     {
       selector: "node.box",
-      style: { "text-valign": "top", "text-margin-y": 26, "border-width": 1.5, "corner-radius": "8" },
+      style: { "text-valign": "top", "text-margin-y": 26, "border-width": 1.5, "corner-radius": "10", "background-opacity": 0.38 },
     },
     {
       selector: "node.hasmix",
@@ -312,10 +328,11 @@ function buildStyle(): cytoscape.StylesheetJson {
     },
     {
       selector: "node.more",
-      style: { "background-opacity": 0, "border-style": "dashed", "border-color": css("--muted"), color: css("--muted"), "font-weight": 500 },
+      style: { "background-color": css("--bg"), "border-style": "dashed", "border-color": css("--un"), color: css("--muted"), "font-weight": 600 },
     },
-    { selector: "node:selected", style: { "border-width": 3, "border-color": css("--accent"), "border-style": "solid" } },
-    { selector: "node.flash", style: { "border-width": 4, "border-color": css("--accent") } },
+    { selector: "node.more.hover", style: { "border-color": css("--ink") } },
+    { selector: "node:selected", style: { "border-width": 2.8, "border-color": css("--acc"), "border-style": "solid" } },
+    { selector: "node.flash", style: { "border-width": 4, "border-color": css("--acc") } },
   ];
 }
 
@@ -380,19 +397,21 @@ let lastItems: Item[] = [];
 // Below this zoom labels get hard to read, so automatic fits stop here and show the top-left of
 // the map instead; the Fit button still zooms all the way out for the overview.
 const READABLE_ZOOM = 1;
+// Room kept clear of the breadcrumb (top) and the hint and zoom buttons (bottom).
+const PAD = { x: 30, top: 56, bottom: 56 };
 
-function fitTo(items: Item[], minZoom = READABLE_ZOOM, pad = 30) {
+function fitTo(items: Item[], minZoom = READABLE_ZOOM) {
   if (!items.length) return;
   const x1 = Math.min(...items.map((i) => i.x - i.w / 2));
   const x2 = Math.max(...items.map((i) => i.x + i.w / 2));
   const y1 = Math.min(...items.map((i) => i.y - i.h / 2));
   const y2 = Math.max(...items.map((i) => i.y + i.h / 2));
-  const fit = Math.min(1.25, (cy.width() - 2 * pad) / (x2 - x1), (cy.height() - 2 * pad) / (y2 - y1));
+  const fit = Math.min(1.25, (cy.width() - 2 * PAD.x) / (x2 - x1), (cy.height() - PAD.top - PAD.bottom) / (y2 - y1));
   const zoom = Math.max(fit, Math.min(minZoom, 1.25));
   // Center each axis that fits; pin the top/left edge of an axis that overflows.
-  const axis = (lo: number, hi: number, size: number) =>
-    zoom * (hi - lo) <= size - 2 * pad ? size / 2 - (zoom * (lo + hi)) / 2 : pad - zoom * lo;
-  const pan = { x: axis(x1, x2, cy.width()), y: axis(y1, y2, cy.height()) };
+  const axis = (lo: number, hi: number, size: number, padLo: number, padHi: number) =>
+    zoom * (hi - lo) <= size - padLo - padHi ? padLo + (size - padLo - padHi) / 2 - (zoom * (lo + hi)) / 2 : padLo - zoom * lo;
+  const pan = { x: axis(x1, x2, cy.width(), PAD.x, PAD.x), y: axis(y1, y2, cy.height(), PAD.top, PAD.bottom) };
   cy.stop();
   cy.animate({ zoom, pan }, { duration: 300, easing: "ease-in-out-cubic" });
 }
@@ -429,7 +448,17 @@ function reveal(id: string) {
   for (let p = byId.get(id)!.parent; p; p = byId.get(p)!.parent) state.expanded.add(p);
 }
 
-function setLevel(level: "system" | "module" | "file") {
+type Level = "system" | "module" | "file";
+
+// The level buttons show which level the map is at, until the user opens or closes boxes by hand.
+function markLevel(level: Level | null) {
+  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-level]")) {
+    b.setAttribute("aria-pressed", String(b.dataset.level === level));
+  }
+}
+
+function setLevel(level: Level) {
+  markLevel(level);
   state.expanded.clear();
   for (const n of graph.nodes) {
     if (!isContainer(n) || !isChanged(n.id)) continue;
@@ -454,6 +483,7 @@ cy.on("tap", "node", (evt) => {
   state.selected = id;
   if (isContainer(n) && !state.expanded.has(id)) {
     expand(id);
+    markLevel(null);
     lastExpandAt = Date.now();
     render(id);
   } else {
@@ -465,6 +495,7 @@ cy.on("dbltap", "node.box", (evt) => {
   if (Date.now() - lastExpandAt < 500) return;
   const id: string = evt.target.id();
   collapseBelow(id, true);
+  markLevel(null);
   state.selected = id;
   render();
 });
@@ -479,20 +510,23 @@ cy.on("tap", (evt) => {
 // ---------- tooltip ----------
 
 const tip = document.getElementById("tip")!;
+const KIND: Record<string, string> = { system: "System", module: "Module", file: "File" };
+const STATUS_LABEL: Record<Status, string> = { added: "Added", modified: "Modified", renamed: "Renamed", deleted: "Deleted", unchanged: "Unchanged" };
+const PILL: Record<Status, string> = { added: "A", modified: "M", renamed: "R", deleted: "D", unchanged: "U" };
+
 cy.on("mouseover", "node", (evt) => {
   const id: string = evt.target.id();
   if (id.startsWith("more:")) {
-    tip.innerHTML = `<b>${esc(evt.target.data("label"))}</b><div class="muted">Unchanged. Click to show ${PAGE} more.</div>`;
+    evt.target.addClass("hover");
+    tip.innerHTML = `<b>${esc(evt.target.data("label"))}</b><span class="tm">Unchanged. Click to show ${PAGE} more.</span>`;
   } else {
     const n = byId.get(id)!;
     const s = vs(id)!;
+    const lines = s.changedFiles ? ` · <span class="plus">+${fmt(s.added)}</span> <span class="minus">−${fmt(s.deleted)}</span>` : "";
+    const count = isContainer(n) ? `<br>${s.changedFiles} of ${fmt(s.files)} files changed` : "";
+    const ren = n.renamedFrom ? `<br><span class="tm">from ${esc(n.renamedFrom)}</span>` : "";
     const ai = n.ai?.summary ? `<div class="ai">${esc(n.ai.summary)}</div>` : "";
-    const count = isContainer(n) ? `<div>${s.changedFiles} of ${fmt(s.files)} files changed</div>` : "";
-    const ren = n.renamedFrom ? `<div class="muted">from ${esc(n.renamedFrom)}</div>` : "";
-    tip.innerHTML =
-      `<b>${esc(n.path || n.label)}</b>` +
-      `<div><span class="dot st-${s.status}"></span>${s.status}${s.changedFiles ? ` · <span class="plus">+${fmt(s.added)}</span> <span class="minus">−${fmt(s.deleted)}</span>` : ""}</div>` +
-      count + ren + ai;
+    tip.innerHTML = `<b>${esc(n.path || n.label)}</b><span class="tm">${KIND[n.kind]} · ${STATUS_LABEL[s.status]}</span>${lines}${count}${ren}${ai}`;
   }
   tip.hidden = false;
 });
@@ -500,11 +534,14 @@ cy.on("mousemove", (evt) => {
   const p = evt.renderedPosition ?? { x: 0, y: 0 };
   const r = document.getElementById("cy")!.getBoundingClientRect();
   tip.style.left = `${Math.min(r.left + p.x + 14, window.innerWidth - tip.offsetWidth - 8)}px`;
-  tip.style.top = `${Math.min(r.top + p.y + 14, window.innerHeight - tip.offsetHeight - 8)}px`;
+  tip.style.top = `${Math.min(r.top + p.y + 16, window.innerHeight - tip.offsetHeight - 8)}px`;
 });
-cy.on("mouseout", "node", () => (tip.hidden = true));
+cy.on("mouseout", "node", (evt) => {
+  evt.target.removeClass("hover");
+  tip.hidden = true;
+});
 
-// ---------- panel, breadcrumb, toolbar ----------
+// ---------- panel, breadcrumb, header, controls ----------
 
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -527,8 +564,8 @@ function renderBreadcrumb() {
   const el = document.getElementById("crumbs")!;
   const chain: GraphNode[] = [];
   for (let id = state.selected; id; id = byId.get(id)!.parent) chain.unshift(byId.get(id)!);
-  el.innerHTML = [`<button data-crumb="">System</button>`, ...chain.map((n) => `<button data-crumb="${esc(n.id)}">${esc(n.label)}</button>`)].join(
-    `<span class="sep">/</span>`,
+  el.innerHTML = [`<button data-crumb="">${esc(meta.repo)}</button>`, ...chain.map((n) => `<button data-crumb="${esc(n.id)}">${esc(n.label)}</button>`)].join(
+    "<em>/</em>",
   );
 }
 
@@ -537,96 +574,156 @@ document.getElementById("crumbs")!.addEventListener("click", (e) => {
   if (!b) return;
   const id = b.dataset.crumb || null;
   collapseBelow(id, false);
+  markLevel(id ? null : "system");
   state.selected = id;
   cy.elements().unselect();
   render(id ?? "all");
 });
 
-function statChips() {
-  const s = meta.stats;
-  const parts = (["added", "modified", "renamed", "deleted"] as const)
-    .filter((k) => s.byStatus[k] > 0)
-    .map((k) => `<span class="chip"><span class="dot st-${k}"></span>${s.byStatus[k]} ${k}</span>`);
-  return `<span class="chip">${fmt(s.changedFiles)} of ${fmt(s.files)} files</span><span class="chip"><span class="plus">+${fmt(s.added)}</span>&nbsp;<span class="minus">−${fmt(s.deleted)}</span></span>${parts.join("")}`;
+// Rows with a churn bar, for the "most changed inside" and changed-files lists.
+function churnRows(nodes: GraphNode[], name: (n: GraphNode) => string, cls = "") {
+  const max = Math.max(1, ...nodes.map((n) => churnOf(n.id)));
+  const rows = nodes
+    .map((n) => {
+      const s = vs(n.id)!;
+      const width = Math.max(4, (churnOf(n.id) / max) * 100);
+      const value = n.binary ? "binary" : `<span class="plus">+${fmt(s.added)}</span> <span class="minus">−${fmt(s.deleted)}</span>`;
+      return (
+        `<button class="row${n.id === state.selected ? " on" : ""}" data-sel="${esc(n.id)}" title="${esc(n.path || n.label)}">` +
+        `<span class="rn ${cls}">${esc(name(n))}</span><span class="rb"><i class="b${PILL[s.status]}" style="width:${width}%"></i></span>` +
+        `<span class="rv">${value}</span></button>`
+      );
+    })
+    .join("");
+  return `<div class="rows${cls ? ` ${cls}s` : ""}">${rows}</div>`;
 }
 
 function renderPanel() {
   renderBreadcrumb();
-  const sel = state.selected ? byId.get(state.selected) : null;
-  const detail = document.getElementById("detail")!;
-  if (sel) {
-    const s = vs(sel.id)!;
-    const links = [
-      diffLink(sel) ? `<a href="${diffLink(sel)}" target="_blank" rel="noopener">View diff on GitHub</a>` : "",
-      sel.path ? `<a href="${fileLink(sel)}" target="_blank" rel="noopener">Browse ${sel.kind === "file" ? "file" : "folder"}</a>` : "",
-    ].filter(Boolean);
-    detail.innerHTML =
-      `<h3>${esc(sel.label)}</h3><div class="muted path">${esc(sel.path || "repository root")}</div>` +
-      `<div class="row"><span class="dot st-${s.status}"></span>${sel.kind} · ${s.status}</div>` +
-      (s.changedFiles ? `<div class="row"><span class="plus">+${fmt(s.added)}</span> <span class="minus">−${fmt(s.deleted)}</span></div>` : "") +
-      (isContainer(sel) ? `<div class="row">${s.changedFiles} of ${fmt(s.files)} files changed</div>` : "") +
-      (sel.renamedFrom ? `<div class="row muted">renamed from ${esc(sel.renamedFrom)}</div>` : "") +
-      (sel.binary ? `<div class="row muted">binary file</div>` : "") +
-      (sel.tags.length ? `<div class="row">${sel.tags.map((t) => `<span class="chip">${t}</span>`).join("")}</div>` : "") +
-      (sel.ai?.summary ? `<div class="row ai">${esc(sel.ai.summary)}</div>` : "") +
-      (links.length ? `<div class="row links">${links.join("")}</div>` : "") +
-      (state.expanded.has(sel.id) ? `<div class="row"><button id="collapse">Collapse</button></div>` : "");
-  } else {
-    detail.innerHTML = `<div class="muted">Click a box to expand it. Double-click an open box to collapse it.</div>`;
+  const sel = state.selected ? byId.get(state.selected)! : null;
+  const id = sel?.id ?? ROOT;
+  const s = sel ? vs(sel.id)! : rootStats();
+  const status: Status = sel ? s.status : s.changedFiles ? "modified" : "unchanged";
+
+  let h = `<h2>${sel ? `Selected ${sel.kind}` : "Repository"}</h2>`;
+  h += `<div class="pth">${esc(sel ? sel.path || "repository root" : meta.repo)}</div>`;
+  h += `<span class="pill p${PILL[status]}">${STATUS_LABEL[status]}</span>`;
+  if (s.changedFiles) {
+    const inFiles = !sel || isContainer(sel) ? ` in ${fmt(s.changedFiles)} of ${fmt(s.files)} files` : "";
+    h += `<span class="sm">${sel?.binary ? "binary file" : `+${fmt(s.added)} −${fmt(s.deleted)} lines${inFiles}`}</span>`;
   }
-  document.getElementById("collapse")?.addEventListener("click", () => {
-    collapseBelow(sel!.id, true);
-    render(sel!.id);
-  });
+  if (sel?.renamedFrom) h += `<p class="sm">Renamed from <code>${esc(sel.renamedFrom)}</code></p>`;
+  if (sel?.tags.length) h += `<div class="chips">${sel.tags.map((t) => `<span class="chip">${t}</span>`).join("")}</div>`;
+  if (sel?.ai?.summary) h += `<div class="ai"><small>AI summary</small>${esc(sel.ai.summary)}</div>`;
+
+  if (!sel || isContainer(sel)) {
+    const inside = visibleChildren(id).shown.filter((n) => isChanged(n.id)).slice(0, 7);
+    if (inside.length) h += `<p class="sm">Most changed inside</p>` + churnRows(inside, (n) => n.label);
+  }
+
+  const acts: string[] = [];
+  if (sel && isContainer(sel)) acts.push(`<button id="toggle">${state.expanded.has(sel.id) ? "Collapse" : "Expand"}</button>`);
+  if (sel && diffLink(sel)) acts.push(`<a href="${diffLink(sel)}" target="_blank" rel="noopener">View diff on GitHub</a>`);
+  if (sel?.path) acts.push(`<a href="${fileLink(sel)}" target="_blank" rel="noopener">Browse ${sel.kind === "file" ? "file" : "folder"}</a>`);
+  if (!sel) h += `<p class="sm">Click a box to expand it. Double-click an open box to collapse it.</p>`;
+  if (acts.length) h += `<div class="acts">${acts.join("")}</div>`;
+  document.getElementById("sel")!.innerHTML = h;
 
   const changed = files.filter((f) => f.status !== "unchanged");
   const shown = changed.filter(fileVisible);
   const hiddenCount = changed.length - shown.length;
   document.getElementById("changed-title")!.textContent = `Changed files (${shown.length}${hiddenCount ? `, ${hiddenCount} hidden by filters` : ""})`;
-  document.getElementById("changed")!.innerHTML = shown
-    .map(
-      (f) =>
-        `<li data-id="${esc(f.id)}" class="${f.id === state.selected ? "sel" : ""}" title="${esc(f.path)}"><span class="dot st-${f.status}"></span>` +
-        `<span class="fpath">${esc(f.path)}</span><span class="fnum">${f.binary ? "bin" : `<span class="plus">+${f.added}</span> <span class="minus">−${f.deleted}</span>`}</span></li>`,
-    )
-    .join("");
+  document.getElementById("changed")!.innerHTML = churnRows(shown, (f) => f.path, "path");
 }
 
-document.getElementById("changed")!.addEventListener("click", (e) => {
-  const li = (e.target as HTMLElement).closest("li");
-  if (!li) return;
-  const id = li.dataset.id!;
+// Totals over the systems shown under the current filters.
+function rootStats(): VStats {
+  const t: VStats = { added: 0, deleted: 0, files: 0, changedFiles: 0, addedFiles: 0, deletedFiles: 0, mix: { added: 0, modified: 0, deleted: 0 }, status: "unchanged" };
+  for (const n of kids.get(ROOT) ?? []) {
+    const s = vs(n.id);
+    if (!s) continue;
+    t.added += s.added;
+    t.deleted += s.deleted;
+    t.files += s.files;
+    t.changedFiles += s.changedFiles;
+  }
+  return t;
+}
+
+function select(id: string) {
   reveal(id);
   state.selected = id;
   cy.elements().unselect();
-  render(id).then(() => {
+  return render(id).then(() => {
     const n = cy.getElementById(id);
     n.addClass("flash");
     setTimeout(() => n.removeClass("flash"), 900);
   });
+}
+
+document.querySelector("aside")!.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  if (t.closest("#toggle") && state.selected) {
+    const id = state.selected;
+    if (state.expanded.has(id)) collapseBelow(id, true);
+    else expand(id);
+    markLevel(null);
+    render(id);
+    return;
+  }
+  const row = t.closest<HTMLElement>("[data-sel]");
+  if (row) select(row.dataset.sel!);
 });
 
 function renderHeader() {
   const src = meta.source;
-  const ref = src.kind === "pr" ? `PR #${src.number}` : meta.commit.slice(0, 10);
+  const ref = src.kind === "pr" ? `PR #${src.number}` : `commit ${meta.commit.slice(0, 7)}`;
   const title = meta.message.split("\n")[0]!;
   const a = meta.author;
   const author = !a
     ? ""
     : a.login
-      ? `<a class="author" href="https://github.com/${esc(a.login)}" target="_blank" rel="noopener">${esc(a.name)}${a.name !== a.login ? ` <span class="muted">@${esc(a.login)}</span>` : ""}</a>`
-      : `<span class="author">${esc(a.name)}</span>`;
-  document.getElementById("title")!.innerHTML =
-    `<div class="headline"><h1 class="msg" title="${esc(meta.message)}">${esc(title)}</h1>${author}</div>` +
-    `<div class="ref"><a href="${ghBase}" target="_blank" rel="noopener">${esc(meta.repo)}</a> · <a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(ref)}</a></div>`;
-  document.getElementById("stats")!.innerHTML = statChips();
-  document.title = `wadid · ${meta.repo} ${ref}`;
+      ? `<span>by <a href="https://github.com/${esc(a.login)}" target="_blank" rel="noopener">${esc(a.name)}${a.name !== a.login ? ` (@${esc(a.login)})` : ""}</a></span>`
+      : `<span>by ${esc(a.name)}</span>`;
+  document.getElementById("ref")!.innerHTML =
+    `<a href="${ghBase}" target="_blank" rel="noopener">${esc(meta.repo)}</a> · <a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(ref)}</a>`;
+  const h1 = document.getElementById("title")!;
+  h1.textContent = title;
+  h1.title = meta.message;
+  const base = src.kind === "pr" ? "merge base" : "parent";
+  document.getElementById("meta")!.innerHTML =
+    `<span>head <code>${meta.commit.slice(0, 7)}</code> vs ${base} <code>${meta.parent.slice(0, 7)}</code></span>${author}`;
+
+  const st = meta.stats;
+  const counts = (["added", "modified", "renamed", "deleted"] as const).filter((k) => k !== "renamed" || st.byStatus.renamed > 0);
+  const figs = [
+    ["fa", `+${fmt(st.added)}`, "lines added"],
+    ["fd", `−${fmt(st.deleted)}`, "lines deleted"],
+    ["fm", fmt(st.changedFiles), `of ${fmt(st.files)} files changed`],
+    ["fm", counts.map((k) => fmt(st.byStatus[k])).join(" / "), `files ${counts.join(" / ")}`],
+  ];
+  document.getElementById("figs")!.innerHTML = figs.map(([c, v, l]) => `<div class="fig ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
+  document.title = `wadid · ${meta.repo} ${src.kind === "pr" ? ref : meta.commit.slice(0, 10)}`;
 }
 
 for (const b of document.querySelectorAll<HTMLButtonElement>("[data-level]")) {
-  b.addEventListener("click", () => setLevel(b.dataset.level as "system" | "module" | "file"));
+  b.addEventListener("click", () => setLevel(b.dataset.level as Level));
+}
+
+function zoomBy(factor: number) {
+  cy.stop();
+  cy.zoom({ level: cy.zoom() * factor, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
 }
 document.getElementById("fit")!.addEventListener("click", () => fitTo(lastItems, 0));
+document.getElementById("zi")!.addEventListener("click", () => zoomBy(1.25));
+document.getElementById("zo")!.addEventListener("click", () => zoomBy(0.8));
+
+window.addEventListener("keydown", (e) => {
+  if ((e.target as HTMLElement).closest("input, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const level = ({ "1": "system", "2": "module", "3": "file" } as Record<string, Level>)[e.key];
+  if (level) setLevel(level);
+  else if (e.key === "f") fitTo(lastItems, 0);
+});
 
 const fullBox = document.getElementById("full") as HTMLInputElement;
 fullBox.addEventListener("change", () => {
@@ -635,11 +732,12 @@ fullBox.addEventListener("change", () => {
   render("all");
 });
 
-for (const box of document.querySelectorAll<HTMLInputElement>("[data-hide]")) {
-  const tags = box.dataset.hide!.split(",") as Tag[];
-  box.checked = tags.every((t) => state.hiddenTags.has(t));
+// Checked = shown, as in the example report.
+for (const box of document.querySelectorAll<HTMLInputElement>("[data-show]")) {
+  const tags = box.dataset.show!.split(",") as Tag[];
+  box.checked = !tags.some((t) => state.hiddenTags.has(t));
   box.addEventListener("change", () => {
-    for (const t of tags) box.checked ? state.hiddenTags.add(t) : state.hiddenTags.delete(t);
+    for (const t of tags) box.checked ? state.hiddenTags.delete(t) : state.hiddenTags.add(t);
     recomputeStats();
     if (state.selected && !vs(state.selected)) state.selected = null;
     render();
@@ -687,8 +785,16 @@ window.addEventListener("resize", () => cy.resize());
 
 recomputeStats();
 renderHeader();
+markLevel("system");
 applyTheme(savedTheme(), false);
-render("all");
+// Box sizes are measured with the label font, so wait for the web font (briefly; offline it never comes).
+Promise.race([
+  Promise.all(["600", "700"].map((w) => document.fonts.load(`${w} ${FONT}px "Red Hat Text"`))).catch(() => {}),
+  new Promise((r) => setTimeout(r, 1500)),
+]).then(() => {
+  cy.style(buildStyle());
+  render("all");
+});
 
 // Debug/test handle.
 (window as unknown as { wadid: object }).wadid = { cy, state, render };
