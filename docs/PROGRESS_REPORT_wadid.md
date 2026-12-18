@@ -22,6 +22,10 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 Newest first. Times are local (EST).
 
+### 2026-12-17 19:48
+`chore: move plan and progress report into docs/`
+- `PLAN_wadid.md` and `PROGRESS_REPORT_wadid.md` now live in `docs/`. `CLAUDE.md` stays at the repo root, where Claude Code loads it automatically, and its links now point to `docs/`.
+
 ### 2026-12-17 19:47
 `chore: init git repo and publish plan + progress report to GitHub`
 - Created the public repo `gilhwang/wadid` and pushed `PLAN_wadid.md` and `PROGRESS_REPORT_wadid.md` to `main`.
