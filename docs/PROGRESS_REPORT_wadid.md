@@ -22,6 +22,10 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 Newest first. Times are local (EST).
 
+### 2026-12-17 19:50
+`docs: publish CLAUDE.md working rules to the repo`
+- `CLAUDE.md` (at the repo root, with links to `docs/`) is now tracked and pushed.
+
 ### 2026-12-17 19:48
 `chore: move plan and progress report into docs/`
 - `PLAN_wadid.md` and `PROGRESS_REPORT_wadid.md` now live in `docs/`. `CLAUDE.md` stays at the repo root, where Claude Code loads it automatically, and its links now point to `docs/`.
