@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wadid docs</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #ffffff;
+    --panel: #f6f8fa;
+    --text: #1f2328;
+    --muted: #6e7781;
+    --border: #d0d7de;
+    --accent: #0969da;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: #161b22;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --border: #30363d;
+      --accent: #4493f8;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1117;
+    --panel: #161b22;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --border: #30363d;
+    --accent: #4493f8;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 860px; margin: 0 auto; padding: 40px 16px 64px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 32px; }
+  h2 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+    margin: 28px 0 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  li { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; border-top: 1px solid var(--border); }
+  li:first-child { border-top: none; }
+  li:hover { background: var(--panel); }
+  li a { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+  .size { color: var(--muted); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .status { color: var(--muted); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>wadid docs</h1>
+  <p class="sub">HTML pages in <code>docs/</code>, rendered by GitHub Pages.</p>
+  <div id="list"><p class="status">Loading…</p></div>
+  <footer>
+    The list is read live from the repository, so new pages show up once they are pushed.
+    <a id="repo-link" href="https://github.com/gilhwang/wadid/tree/main/docs">Browse docs/ on GitHub</a>
+  </footer>
+</main>
+<script>
+  // Lists every .html file under docs/ (in any subdirectory) by reading the repo tree from the
+  // GitHub API, so this page never needs to be edited when pages are added.
+  const FALLBACK = { owner: "gilhwang", repo: "wadid", branch: "main" };
+
+  // On <owner>.github.io/<repo>/ derive the repo from the URL; anywhere else use the fallback.
+  function repoFromLocation() {
+    const host = location.hostname;
+    if (!host.endsWith(".github.io")) return FALLBACK;
+    const owner = host.slice(0, -".github.io".length);
+    const repo = location.pathname.split("/")[1] || `${owner}.github.io`;
+    return { owner, repo, branch: FALLBACK.branch };
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  }
+
+  function el(tag, props = {}, ...children) {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...children);
+    return e;
+  }
+
+  async function load() {
+    const { owner, repo, branch } = repoFromLocation();
+    const list = document.getElementById("list");
+    document.getElementById("repo-link").href = `https://github.com/${owner}/${repo}/tree/${branch}/docs`;
+    try {
+      const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`);
+      if (!res.ok) throw new Error(`GitHub API returned ${res.status}`);
+      const { tree } = await res.json();
+      const pages = tree
+        .filter((t) => t.type === "blob" && t.path.startsWith("docs/") && t.path.endsWith(".html") && t.path !== "docs/index.html")
+        .map((t) => ({ path: t.path.slice("docs/".length), size: t.size }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+
+      if (!pages.length) {
+        list.replaceChildren(el("p", { className: "status", textContent: "No HTML pages yet." }));
+        return;
+      }
+
+      // Group by directory; top-level pages come first.
+      const groups = new Map();
+      for (const p of pages) {
+        const i = p.path.lastIndexOf("/");
+        const dir = i < 0 ? "" : p.path.slice(0, i + 1);
+        if (!groups.has(dir)) groups.set(dir, []);
+        groups.get(dir).push(p);
+      }
+      const dirs = [...groups.keys()].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
+      list.replaceChildren(
+        ...dirs.flatMap((dir) => [
+          ...(dir ? [el("h2", { textContent: dir })] : []),
+          el(
+            "ul",
+            {},
+            ...groups.get(dir).map((p) =>
+              el(
+                "li",
+                {},
+                el("a", { href: p.path.split("/").map(encodeURIComponent).join("/"), textContent: p.path.slice(dir.length) }),
+                el("span", { className: "size", textContent: formatSize(p.size) }),
+              ),
+            ),
+          ),
+        ]),
+      );
+    } catch (err) {
+      list.replaceChildren(
+        el("p", { className: "status" }, `Couldn't load the file list (${err.message}). `,
+          el("a", { href: document.getElementById("repo-link").href, textContent: "Browse docs/ on GitHub instead." })),
+      );
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>

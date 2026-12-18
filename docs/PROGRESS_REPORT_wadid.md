@@ -22,6 +22,11 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 Newest first. Times are local (EST).
 
+### 2026-12-17 20:24
+`docs: publish docs/ with GitHub Pages and add an index of HTML pages`
+- GitHub Pages serves `main` → `/docs` at https://gilhwang.github.io/wadid/. `docs/.nojekyll` makes Pages serve the files as they are, with no Jekyll processing.
+- `docs/index.html` lists every `.html` file under `docs/`, grouped by subdirectory and with file sizes. It reads the repo tree from the GitHub API when the page loads, so new pages show up after a push without editing the index. If the API is unreachable, it links to `docs/` on GitHub instead. It supports light and dark mode.
+
 ### 2026-12-17 20:21
 `chore: push M0/M1 implementation and the example mock-up to GitHub`
 - Committed and pushed to `main` on `gilhwang/wadid`. `ci.yml` runs on this push. The release workflow waits for a `v*` tag.
