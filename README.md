@@ -6,7 +6,7 @@ AI agents write huge diffs. wadid turns a GitHub commit or PR into an interactiv
 **Docs and example reports: https://gilhwang.github.io/wadid/** (every HTML page in [docs/](docs/),
 served by GitHub Pages)
 
-Status: **M1, file-level change map.** See [docs/PLAN_wadid.md](docs/PLAN_wadid.md) and
+Status: **M3, dependency edges and function level.** See [docs/PLAN_wadid.md](docs/PLAN_wadid.md) and
 [docs/PROGRESS_REPORT_wadid.md](docs/PROGRESS_REPORT_wadid.md).
 
 ## Install (Linux x64)
@@ -30,19 +30,30 @@ wadid render out/                # graph.json -> self-contained HTML
 ```
 
 The output is one self-contained HTML file (works offline, easy to attach) plus `graph.json`.
-Clones are blobless and shallow, cached under `~/.cache/wadid`: a pytorch PR takes about 1 s and
-about 1 MB of disk on a cold cache.
+Clones are blobless and shallow, cached under `~/.cache/wadid`. Source files (TS/JS, Python, Go,
+C/C++) are fetched once for the dependency map: a pytorch PR takes about 38 s and 58 MB of disk on a
+cold cache, and about 15 s after that. `--no-deps` skips this and draws the file-level map only.
 
 In the viewer:
 
-- Boxes are top-level directories (System), then directories (Module), then files.
-  Color is the change type, size is lines changed (log scale), and the bottom bar shows the
-  added/modified/deleted mix inside a box.
+- Boxes are top-level directories (System), then directories (Module), files, and functions and
+  classes (Function). Color is the change type, size is lines changed (log scale), and the bottom
+  bar shows the added/modified/deleted mix inside a box.
+- Arrows are dependencies, re-aggregated to whatever level is visible: imports between files
+  (solid), and calls between functions once a file is open (dotted). Green arrows were added, red
+  dashed ones removed. Calls are matched by name, so ambiguous ones are drawn faded and marked
+  inferred.
+- By default the map shows the changed nodes plus their direct neighbors (muted): unchanged code
+  that imports, or is imported by, the change. Everything else sits behind `+N more`. Clicking a
+  node reveals its own neighbors; **Full codebase** shows everything.
 - Click a box to open it. Single-path chains open together. Double-click an open box to close it.
-  The breadcrumb and the System / Module / File buttons zoom back out.
-- Only changed nodes are shown. Unchanged siblings sit behind `+N more`; click to reveal them,
-  or turn on **Full codebase**.
+  The breadcrumb and the System / Module / File / Function buttons zoom back out.
+- The side panel lists every added and removed dependency (click one to show its arrow), the
+  selected node's own dependencies, and, for a file or function, **Open diff** shows its hunks.
 - Generated and vendored files are hidden by default. Tests and docs can be hidden too.
+
+Languages with edges and functions: TypeScript/JavaScript, Python, Go and C/C++. Other files still
+show up at file level.
 
 ## Development
 

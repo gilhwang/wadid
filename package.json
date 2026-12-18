@@ -13,7 +13,13 @@
   },
   "dependencies": {
     "cytoscape": "^3.35.1",
-    "elkjs": "^0.9.3"
+    "elkjs": "^0.9.3",
+    "tree-sitter-cpp": "^0.23.4",
+    "tree-sitter-go": "^0.25.0",
+    "tree-sitter-javascript": "^0.25.0",
+    "tree-sitter-python": "^0.25.0",
+    "tree-sitter-typescript": "^0.23.2",
+    "web-tree-sitter": "^0.25.10"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

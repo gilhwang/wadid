@@ -3,6 +3,7 @@
 // Built by `bun run build:viewer`; embedded into the binary by `bun build --compile`.
 import viewerJs from "../dist/viewer.js" with { type: "text" };
 import viewerCss from "./viewer/style.css" with { type: "text" };
+import { packGraph } from "./pack.ts";
 import type { Graph } from "./types.ts";
 
 const BODY = `
@@ -19,42 +20,32 @@ const BODY = `
 </header>
 <nav class="bar" aria-label="Map controls">
   <div class="seg" role="group" aria-label="Zoom level">
-    <button data-level="system">System</button><button data-level="module">Module</button><button data-level="file">File</button>
+    <button data-level="system">System</button><button data-level="module">Module</button><button data-level="file">File</button><button data-level="function">Function</button>
   </div>
+  <label class="tg"><input type="checkbox" id="deps" checked><span>Dependencies</span></label>
   <label class="tg"><input type="checkbox" id="full"><span>Full codebase</span></label>
   <label class="tg"><input type="checkbox" data-show="test"><span>Tests</span></label>
   <label class="tg"><input type="checkbox" data-show="docs"><span>Docs</span></label>
   <label class="tg"><input type="checkbox" data-show="generated,vendor"><span>Generated &amp; vendor</span></label>
-  <span class="key"><span><i class="kA"></i>Added</span><span><i class="kM"></i>Modified</span><span><i class="kR"></i>Renamed</span><span><i class="kD"></i>Deleted</span><span><i class="kU"></i>Unchanged</span></span>
+  <span class="key"><span><i class="kA"></i>Added</span><span><i class="kM"></i>Modified</span><span><i class="kR"></i>Renamed</span><span><i class="kD"></i>Deleted</span><span><i class="kU"></i>Unchanged</span><span class="ke"><svg viewBox="0 0 26 10" aria-hidden="true"><path class="eA" d="M1 5h19"/><path class="hA" d="M19 1l6 4-6 4z"/></svg>Added dep</span><span class="ke"><svg viewBox="0 0 26 10" aria-hidden="true"><path class="eD" d="M1 5h19"/><path class="hD" d="M19 1l6 4-6 4z"/></svg>Removed dep</span><span class="ke"><svg viewBox="0 0 26 10" aria-hidden="true"><path class="eC" d="M1 5h19"/><path class="hU" d="M19 1l6 4-6 4z"/></svg>Call</span></span>
 </nav>
 <main>
   <section id="wrap" aria-label="Change map">
     <div id="cy"></div>
     <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
     <div class="zm"><button id="zo" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zi" aria-label="Zoom in">+</button></div>
-    <p class="hint"><span>Box size = lines changed. Click to expand, double-click to collapse. Drag to pan, scroll to zoom.</span></p>
+    <p class="hint"><span>Box size = lines changed. Arrows = dependencies (imports, and calls at function level). Click to expand, double-click to collapse.</span></p>
   </section>
   <aside>
     <section class="card" id="sel"></section>
+    <section class="card" id="diff" hidden></section>
+    <section class="card" id="depchanges" hidden></section>
     <section class="card"><h2 id="changed-title">Changed files</h2><div id="changed"></div></section>
   </aside>
 </main>
 <div id="tip" hidden></div>`;
 
-// Unchanged files make up almost all of a big repo, and each one is fully determined by its path
-// (see unchangedFileNode), so the page carries them as bare paths and the viewer rebuilds them.
-export interface PackedGraph extends Graph {
-  unchangedFiles: string[];
-}
-
-export function packGraph(graph: Graph): PackedGraph {
-  const plain = (n: Graph["nodes"][number]) => n.kind === "file" && n.status === "unchanged" && !n.ai;
-  return {
-    ...graph,
-    nodes: graph.nodes.filter((n) => !plain(n)),
-    unchangedFiles: graph.nodes.filter(plain).map((n) => n.path),
-  };
-}
+export { packGraph } from "./pack.ts";
 
 export function renderHtml(graph: Graph): string {
   // Keep the inlined JSON and JS from closing the <script> element early.

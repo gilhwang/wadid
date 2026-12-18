@@ -65,13 +65,13 @@ In the viewer:
 
 ### 4.1 Pipeline stages
 
-1. **Fetch.** Resolve the input (commit URL, `owner/repo@sha`, later also PR, compare range or local repo). Partial-clone with `git clone --filter=blob:none` into a cache (`~/.cache/wadid/<owner>/<repo>`). Check out **parent** and **commit** as two worktrees, because the whole codebase is needed on both sides, not just the diff. Merge commits are diffed against the first parent. Private repos use `gh` auth or `GITHUB_TOKEN`.
+1. **Fetch.** Resolve the input (commit URL, `owner/repo@sha`, later also PR, compare range or local repo). Partial-clone with `git clone --filter=blob:none` into a cache (`~/.cache/wadid/<owner>/<repo>`). The whole codebase is needed on both sides, not just the diff, so the source blobs of **parent** and **commit** are batch-fetched and read straight from the object store (no worktrees, D9). Merge commits are diffed against the first parent. Private repos use `gh` auth or `GITHUB_TOKEN`. If the GitHub API can't be reached, git alone resolves the input (D13).
 2. **Diff.** `git diff --find-renames` → per-file status (A/M/D/R) and hunks with line ranges.
-3. **Parse.** Run tree-sitter on both trees to extract:
+3. **Parse.** Scan imports in every source file with a cheap lexical scanner (D11), and run tree-sitter on the files that matter to extract:
    - **Symbols:** classes, functions, methods, with qualified names and line ranges.
    - **Imports:** resolved to files (relative paths, tsconfig paths, Python packages, Go modules, …).
    - **Calls** (function level, **heuristic** by decision D4): name-based resolution within a file and across imported files. Ambiguous matches are kept but marked `confidence: "inferred"`. No type-aware indexing for now.
-   - Parse only the files that matter: changed files plus files whose imports point at changed files. Unchanged files get cheap import-only parsing, cached by blob SHA.
+   - Parse only the files that matter: changed files plus their direct import neighbors (both sides, capped at 400 neighbors). Unchanged files get cheap import-only scanning, cached by blob SHA.
 4. **Build the hierarchical graph** (one per side):
    - **System:** the repository's **top-level directories** (deterministic default). Workspace manifests (package.json workspaces, Cargo workspace, go.work, …) are only used to add labels and metadata, not to change the hierarchy. AI component grouping (stage 6) is an optional alternative view, never the default.
    - **Module:** directories / packages.
@@ -147,7 +147,7 @@ wadid install-skill [--agent claude]  installs SKILL.md (e.g. ~/.claude/skills/w
 | Bundling | Vite → single inlined HTML. The viewer bundle and the tree-sitter WASM grammars are embedded in the binary | Offline and shareable, and the binary is one file |
 | AI (standalone) | Anthropic SDK | Optional dependency |
 
-First-wave languages: **TypeScript/JavaScript, Python, Go**. Others work at directory/file level without symbols or edges until a grammar adapter is added. That is a graceful fallback.
+First-wave languages: **TypeScript/JavaScript, Python, Go, C/C++** (C/C++ added by D10). Others work at directory/file level without symbols or edges until a grammar adapter is added. That is a graceful fallback.
 
 ## 7. Scaling to large repos and huge diffs
 - Default view: changed nodes plus their direct (1-hop) dependency neighbors. Everything else is pruned into "+N more" placeholders and expanded on demand, so the viewer's cost scales with the size of the change, not the size of the repo.
@@ -187,6 +187,11 @@ The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 | D6 | **PR input** (`/pull/N`, `owner/repo#N`) is supported from M1. A PR is diffed as merge base..head, like GitHub's "Files changed" tab. | 2026-12-17 |
 | D7 | M0/M1 skip worktrees. A shallow blobless fetch plus `git ls-tree` / `git diff --numstat` is enough without parsing. Worktrees arrive in M2, when files must be parsed. | 2026-12-17 |
 | D8 | Boxes are drawn as plain Cytoscape nodes with explicit sizes from ELK, not as Cytoscape compound nodes. ELK `rectpacking` is used until edges exist, and M2 moves to a layered layout. | 2026-12-17 |
+| D9 | **No worktrees** (replaces the M2 part of D7). Source blobs of both sides are batch-fetched by object id into the blobless cache and read with `git cat-file --batch`. Unchanged files share one blob, so each is scanned or parsed once. On pytorch this is one 18 s, 39 MB fetch on a cold cache. | 2026-12-17 |
+| D10 | **C/C++ joins the first-wave languages** (`#include` resolution plus tree-sitter-cpp symbols and calls). The pytorch test PR is mostly C++, and without it most of the change would have no edges or functions. Includes resolve next to the includer, then by path suffix, closest match first. Header prototypes count as symbols, and definitions win over them for calls. | 2026-12-17 |
+| D11 | **Import-only parsing is lexical** (per-language scanners), not tree-sitter. On all of pytorch it takes 0.5 s, against 24 s for tree-sitter. Tree-sitter runs only for the full parses (symbols and calls) of changed files and their neighbors. | 2026-12-17 |
+| D12 | **Layout per box (refines D8).** A box whose children are linked by an arrow gets ELK `layered` (left to right, components packed). A box without links keeps `rectpacking`. ELK's hierarchical layered mode is not used, because it stacks unlinked boxes into one tall column. Arrows are drawn by Cytoscape, not routed by ELK. | 2026-12-17 |
+| D13 | **Git-only fallback** when the GitHub API fails (rate limits, proxies). A commit needs a full SHA. A PR uses `refs/pull/N/head`, and the merge base comes from deepening a commits-only (`tree:0`) side clone against the default branch. The PR title isn't in git, so the head commit's subject stands in for it. | 2026-12-17 |
 
 ## 11. Open questions
 None right now.

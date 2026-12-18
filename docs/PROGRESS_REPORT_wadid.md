@@ -4,23 +4,47 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 ## Current status
 
-**Phase:** M1 (file-level change map) works end to end on real commits and PRs, and is pushed to `main`.
+**Phase:** M2 (dependency edges) and M3 (function level) work end to end on pytorch PR #180455, and are pushed to `main`.
 
 | Milestone | Status |
 |---|---|
 | Planning | ✅ Done |
 | M0: Skeleton + Linux binary pipeline | ✅ Done (worktrees moved to M2, D7. The release workflow is written but hasn't run, because no tag has been pushed) |
 | M1: File-level change map | ✅ Done |
-| M2: Dependency edges | ⬜ Not started |
-| M3: Function level | ⬜ Not started |
+| M2: Dependency edges | ✅ Done (no worktrees, D9. C/C++ added, D10) |
+| M3: Function level | ✅ Done |
 | M4: AI skill | ⬜ Not started |
 | M5: Hardening | ⬜ Not started |
 
-**Next up:** M2. Check out parent/commit worktrees, extract and resolve imports (TS/JS, Python, Go), diff the edges, draw added and removed arrows, and switch the default view to changed nodes plus their direct neighbors (with a layered ELK layout once there are edges).
+**Next up:** M4, the AI skill: `SKILL.md`, `wadid summary`, the enrichment schema and its validation, grouping, labels and surprise flags, the standalone API mode, and `install-skill`.
 
 ## Progress log
 
 Newest first. Times are local (EST).
+
+### 2026-12-17 22:23
+`feat: M2 dependency edges + M3 function level (tested on pytorch/pytorch#180455)`
+- **Blobs** (`src/git.ts`, D9): there are no worktrees. The source blobs of both sides (and `go.mod` / `tsconfig.json`) are batch-fetched by object id into the blobless cache (`fetch --stdin`, after `rev-list --missing=print` finds what's missing), then read with `cat-file --batch`.
+- **Imports** (`src/lang/scan.ts`, `src/lang/resolve.ts`, D11): lexical scanners for Python, TS/JS, Go and C/C++, cached per blob in the repo cache. Resolution covers Python package roots (including `src/` layouts), relative imports and submodule-vs-name, TS relative paths (`.js`→`.ts`, `index`), tsconfig `paths`/`baseUrl`, Go modules (an edge to the package directory), and C/C++ includes (next to the includer, then by suffix, closest first; bare system names stay external). C/C++ was added to the first wave (D10) because the test PR is mostly C++.
+- **Edges** (`src/deps.ts`): file-level import edges for both sides, with base paths mapped through renames, then diffed into added/removed/unchanged.
+- **Symbols and calls** (`src/lang/symbols.ts`, M3): web-tree-sitter with embedded WASM grammars (Python, TS, TSX, JS, Go, C++). It extracts classes, functions and methods with line ranges, C++ namespaces, overloads (`foo~2`), out-of-line methods and header prototypes, plus the calls inside each function. Only changed files and up to 400 direct neighbors get full parses.
+  - Symbol status and churn come from the exact added/deleted line numbers of the `-U3` diff (`src/diff.ts`).
+  - Calls are resolved by name (D4) through self/this, same-file definitions, explicit imports, imported files, Go package siblings and C/C++ header→source pairs. A single match through an explicit route is `resolved`, others are `inferred`, and more than 3 candidates are dropped. Only calls touching a changed file are kept, then diffed like imports.
+- **Git-only fallback** (D13): when the API fails, commits resolve by full SHA, and PRs via `refs/pull/N/head` plus a merge base found by deepening a `tree:0` side clone. Here it found the same merge base as the API (`c39d649`).
+- **graph.json**: `symbol` nodes (`symbolKind`, `lines`, `baseLines`), edges with `confidence`, `hunks` per changed file (capped at 800 lines per file, 30k total), and edge/call/language stats. The page packs edges as integer quads (`src/pack.ts`), which brings 48k edges from about 7 MB down to 0.8 MB.
+- **Viewer**:
+  - A Function level. Arrows are re-aggregated to the deepest visible node (or its "+N more"), drawn green when added, red dashed when removed, gray when unchanged. Calls are dotted and only drawn once a side is open to functions; inferred calls are faded.
+  - The default view is now changed nodes plus direct neighbors (capped at 12 per box), and clicking a file or function reveals its own neighbors.
+  - Layout per box (D12): `layered` left to right where children are linked, `rectpacking` elsewhere.
+  - Side panel: a "Dependency changes" list (click to reveal and select the arrow), the selected node's imports/calls, an edge inspector, and an "Open diff" drawer showing the hunks that overlap a file or function. Selecting a node fades unrelated arrows. There is also a Dependencies toggle, key `4`, and imports/calls figures in the header.
+- **Results on pytorch PR #180455**: 10,423 source files scanned, 48,584 import edges (the PR adds or removes none), 132 files parsed, and 2,945 call edges touching the change (+11 −1). The 11 changed symbols match the PR, for example `_int_mm_dtype_cpu` and `mkldnn_matmul_i8i8_dtype` (added), `meta__int_mm` (modified), and the refactor `meta__int_mm → _check` (removed) → `common_meta_int_mm` (added).
+  - Timing: a cold cache takes 37.6 s with 58 MB of disk (18 s is the one-time blob fetch), and a warm run of the binary takes 15 s.
+  - The page grows from 3.9 to 5.4 MB: 2.0 MB viewer, 1.5 MB paths, 0.8 MB edges, 0.7 MB symbols.
+- **docs/example/wadid-b050bbc.html** was re-rendered with M2/M3 and replaces the M1 page. The GitHub API is blocked for pytorch in this sandbox, so the git-only fallback resolved it, and the PR title and author were copied into `graph.json` from the previous run's metadata.
+- **Tests**: 31 pass (16 new). They cover the scanners, the resolvers for each language, symbol extraction for each language, the diff parser and cap, an end-to-end `analyzeDeps` on a local repo (added import, rename kept unchanged, symbol statuses, resolved added and removed calls), and the pack round trip. Typecheck is clean.
+  - The standalone binary (121 MB, WASM embedded) was verified on the PR. A clean `npm ci` works: the grammars' native peer dependencies are optional and they ship linux-x64 prebuilds.
+  - The viewer was checked in headless Chromium at all four levels, plus the diff drawer, edge selection, dark mode and 390 px width (no overflow, no page errors). A TS sanity run on this repo's M1 commit resolved 25 imports and 97 calls, all as `resolved`.
+- Known limits: calls on objects (`x.foo()`) are name guesses. Without the API, a PR's title is its head commit's subject. Python `import a.b` doesn't add edges to `a/__init__.py`. Generated C++ headers that aren't in the repo stay external.
 
 ### 2026-12-17 20:40
 `chore: push the viewer restyle and the pytorch example report to GitHub`

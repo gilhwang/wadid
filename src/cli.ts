@@ -4,7 +4,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import pkg from "../package.json";
-import { diffFiles, ensureCache, fetchCommits, listFiles, resolveTarget } from "./git.ts";
+import { analyzeDeps } from "./deps.ts";
+import { diffFiles, ensureCache, fetchCommits, listBlobs, listFiles, resolveTarget } from "./git.ts";
 import { buildGraph } from "./graph.ts";
 import { renderHtml } from "./render.ts";
 import { parseTarget } from "./resolve.ts";
@@ -25,6 +26,7 @@ Input:
 Options:
   -o, --out <path>   output directory (default: ./wadid-<repo>-<ref>)
   --no-open          don't open the result in a browser
+  --no-deps          skip dependencies and symbols (file-level map only, no blob downloads)
   -h, --help         show this help
   -v, --version      show the version
 
@@ -35,10 +37,11 @@ interface Args {
   positional: string[];
   out?: string;
   open: boolean;
+  deps: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { positional: [], open: true };
+  const args: Args = { positional: [], open: true, deps: true };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "-h" || a === "--help") {
@@ -52,6 +55,8 @@ function parseArgs(argv: string[]): Args {
       if (!args.out) fail(`${a} needs a value`);
     } else if (a === "--no-open") {
       args.open = false;
+    } else if (a === "--no-deps") {
+      args.deps = false;
     } else if (a.startsWith("-")) {
       fail(`Unknown option: ${a}\n\n${HELP}`);
     } else {
@@ -68,11 +73,11 @@ function fail(msg: string): never {
 
 const log = (msg: string) => console.error(`\x1b[2m${msg}\x1b[0m`);
 
-async function analyze(input: string): Promise<Graph> {
+async function analyze(input: string, opts: { deps: boolean }): Promise<Graph> {
   const target = parseTarget(input);
   const label = target.kind === "pr" ? `PR #${target.number}` : target.sha.slice(0, 10);
   log(`Resolving ${target.owner}/${target.repo} ${label}…`);
-  const r = await resolveTarget(target);
+  const r = await resolveTarget(target, log);
 
   const dir = ensureCache(r.owner, r.repo);
   log(`Fetching ${r.base.slice(0, 10)}..${r.head.slice(0, 10)} into ${dir}`);
@@ -81,6 +86,13 @@ async function analyze(input: string): Promise<Graph> {
   log("Diffing…");
   const changes = diffFiles(dir, r.base, r.head);
   const headFiles = listFiles(dir, r.head);
+
+  let deps;
+  if (opts.deps) {
+    const t0 = performance.now();
+    deps = await analyzeDeps({ dir, base: r.base, head: r.head, baseBlobs: listBlobs(dir, r.base), headBlobs: listBlobs(dir, r.head), changes, log });
+    log(`Dependencies and symbols in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
+  }
 
   return buildGraph({
     meta: {
@@ -95,6 +107,7 @@ async function analyze(input: string): Promise<Graph> {
     },
     headFiles,
     changes,
+    deps,
   });
 }
 
@@ -135,6 +148,7 @@ function openInBrowser(file: string) {
 function summarize(g: Graph) {
   const s = g.meta.stats;
   log(`${s.changedFiles} of ${s.files} files changed, +${s.added} −${s.deleted}`);
+  if (s.edges) log(`${s.edges.total} import edges (+${s.edges.added} −${s.edges.removed}), ${s.calls?.total ?? 0} call edges (+${s.calls?.added ?? 0} −${s.calls?.removed ?? 0})`);
 }
 
 async function main() {
@@ -144,7 +158,7 @@ async function main() {
   if (cmd === "analyze") {
     const args = parseArgs(argv.slice(1));
     if (args.positional.length !== 1) fail("analyze needs exactly one input\n\n" + HELP);
-    const g = await analyze(args.positional[0]!);
+    const g = await analyze(args.positional[0]!, args);
     summarize(g);
     console.log(join(writeGraph(g, args.out), "graph.json"));
     return;
@@ -164,7 +178,7 @@ async function main() {
 
   const args = parseArgs(argv);
   if (args.positional.length !== 1) fail(args.positional.length ? "expected exactly one input" : HELP);
-  const g = await analyze(args.positional[0]!);
+  const g = await analyze(args.positional[0]!, args);
   summarize(g);
   const dir = writeGraph(g, args.out);
   const file = writeHtml(g, join(dir, htmlName(g)));

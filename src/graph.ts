@@ -3,12 +3,14 @@
 
 import { createHash } from "node:crypto";
 import { containerId, ROOT_SYSTEM, unchangedFileNode } from "./paths.ts";
+import type { DepsResult } from "./deps.ts";
 import type { FileChange, Graph, GraphMeta, GraphNode, Tag } from "./types.ts";
 
 export interface BuildInput {
   meta: Omit<GraphMeta, "stats">;
   headFiles: string[]; // every file at the head commit
   changes: FileChange[];
+  deps?: DepsResult; // dependency edges, symbols and hunks (M2/M3)
 }
 
 interface Acc {
@@ -18,7 +20,7 @@ interface Acc {
   tags: Set<Tag> | null; // intersection of the tags of every file below
 }
 
-export function buildGraph({ meta, headFiles, changes }: BuildInput): Graph {
+export function buildGraph({ meta, headFiles, changes, deps }: BuildInput): Graph {
   const changeByPath = new Map(changes.map((c) => [c.path, c]));
   // Deleted files exist only on the base side; everything else is in the head tree.
   const allFiles = new Set(headFiles);
@@ -104,6 +106,9 @@ export function buildGraph({ meta, headFiles, changes }: BuildInput): Graph {
   for (const c of changes) byStatus[c.status] += 1;
 
   const containerNodes = [...containers.values()].map((a) => a.node).sort((a, b) => a.path.localeCompare(b.path));
+  const symbols = (deps?.symbols ?? []).filter((n) => allFiles.has(n.path));
+  const ids = new Set([...containers.keys(), ...files.map((f) => f.id), ...symbols.map((s) => s.id)]);
+  const edges = (deps?.edges ?? []).filter((e) => ids.has(e.from) && ids.has(e.to));
   return {
     meta: {
       ...meta,
@@ -113,10 +118,12 @@ export function buildGraph({ meta, headFiles, changes }: BuildInput): Graph {
         added: changes.reduce((s, c) => s + c.added, 0),
         deleted: changes.reduce((s, c) => s + c.deleted, 0),
         byStatus,
+        ...(deps ? { edges: deps.stats.edges, calls: deps.stats.calls, languages: deps.stats.languages } : {}),
       },
     },
-    nodes: [...containerNodes, ...files],
-    edges: [], // dependency edges arrive in M2
+    nodes: [...containerNodes, ...files, ...symbols],
+    edges,
     groups: [], // AI grouping arrives in M4
+    ...(deps ? { hunks: deps.hunks } : {}),
   };
 }

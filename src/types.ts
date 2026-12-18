@@ -1,7 +1,8 @@
 // graph.json: the stable contract between the CLI, the AI layer and the viewer (PLAN §4.2).
 
 export type Status = "added" | "modified" | "deleted" | "renamed" | "unchanged";
-export type NodeKind = "system" | "module" | "file";
+export type NodeKind = "system" | "module" | "file" | "symbol";
+export type SymbolKind = "class" | "function" | "method";
 export type Tag = "test" | "generated" | "vendor" | "docs";
 
 export interface GraphNode {
@@ -18,6 +19,10 @@ export interface GraphNode {
   renamedFrom?: string;
   binary?: boolean;
   diffAnchor?: string; // GitHub "#diff-<sha256(path)>" anchor for changed files
+  // symbols only
+  symbolKind?: SymbolKind;
+  lines?: [number, number]; // head-side line range (base side for deleted symbols)
+  baseLines?: [number, number]; // base-side line range, when the symbol exists on both sides
   // containers only
   files?: number; // files under this container (union of both sides)
   changedFiles?: number;
@@ -25,12 +30,27 @@ export interface GraphNode {
   ai?: { summary?: string };
 }
 
+export type EdgeStatus = "added" | "removed" | "unchanged";
+
+// Edges are stored at the finest level they are known at: imports between files (or, for Go,
+// from a file to a package directory), calls between symbols. The viewer aggregates them upward.
 export interface GraphEdge {
   from: string;
   to: string;
   kind: "import" | "call";
-  status: "added" | "removed" | "unchanged";
+  status: EdgeStatus;
   weight: number;
+  // calls only: "resolved" when the name matched one definition, "inferred" when it matched several
+  confidence?: "resolved" | "inferred";
+}
+
+export interface Hunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  header: string;
+  lines: string[]; // with their "+", "-" or " " prefix
 }
 
 export interface Source {
@@ -59,6 +79,9 @@ export interface GraphMeta {
     added: number;
     deleted: number;
     byStatus: Record<Exclude<Status, "unchanged">, number>;
+    edges?: { added: number; removed: number; total: number }; // import edges
+    calls?: { added: number; removed: number; total: number }; // call edges
+    languages?: Record<string, number>; // parsed source files at head, by language
   };
 }
 
@@ -67,6 +90,7 @@ export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
   groups: unknown[];
+  hunks?: Record<string, { hunks: Hunk[]; truncated?: boolean }>; // diff per changed file (head path)
 }
 
 // One changed file, as reported by `git diff --numstat --name-status`.
