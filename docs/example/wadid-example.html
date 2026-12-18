@@ -1,0 +1,805 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wadid example report</title>
+<meta name="claude:search" content="An example wadid change map: an interactive graph of a codebase with one commit drawn on top, as nested boxes for systems, modules, files and functions, colored added, modified or deleted and sized by lines changed. Users click to zoom between levels, see added and removed dependency arrows, and read short AI explanations and flags in a side panel. Similar to a code review dependency graph or architecture diagram.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#111a33,#e6eaf5);--muted:light-dark(#5b6785,#9aa6c6);
+--band:#0b1f4b;--panel:light-dark(#f3f5fa,#0c1834);--line:light-dark(#d5dbea,#25335c);--dot:light-dark(#dde2ee,#16244a);
+--card:light-dark(#ffffff,#0b1631);--un:light-dark(#aab3cb,#40507f);
+--add:light-dark(#178a4c,#41d184);--add-bg:light-dark(#e2f5ea,#0e3122);
+--mod:light-dark(#b97900,#f2b632);--mod-bg:light-dark(#fdf1d6,#3a2d0b);
+--del:light-dark(#cc3434,#ff6f6f);--del-bg:light-dark(#fde5e5,#3d1418);
+--acc:light-dark(#e0115f,#ff4d8d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;overflow-x:clip;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
+
+.band{background:var(--band);color:#fff;padding:14px max(16px,2.4vw) 16px}
+.top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;font-size:14px;color:#b9c4e2}
+.brand{font:800 22px "Red Hat Display",sans-serif;color:#fff;letter-spacing:-.01em}
+.sample{margin-left:auto;font-size:13px;color:#9fb0da}
+h1{font:700 clamp(24px,3.2vw,36px)/1.08 "Red Hat Display",sans-serif;margin:10px 0 8px;color:#fff}
+.meta{font-size:14px;color:#c7d0ea;display:flex;flex-wrap:wrap;gap:4px 16px}
+.meta code{font:500 13px ui-monospace,monospace;color:#fff}
+.figs{display:flex;flex-wrap:wrap;gap:6px 28px;margin-top:12px}
+.fig b{display:block;font:800 26px/1.05 "Red Hat Display",sans-serif}
+.fig span{font-size:13px;color:#b9c4e2}
+.fa b{color:#6fe3a4}.fd b{color:#ff9a9a}.fm b{color:#fff}
+
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px max(16px,2.4vw);border-bottom:1px solid var(--line);background:var(--panel)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
+.seg button{border:0;background:none;padding:0 14px;min-height:40px;font-size:15px;font-weight:600;color:var(--muted)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--band);color:#fff}
+.tg{display:inline-flex;align-items:center;cursor:pointer;font-size:14px}
+.tg input{position:absolute;opacity:0;width:1px;height:1px}
+.tg span{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--muted)}
+.tg span::before{content:"";width:14px;height:14px;border-radius:4px;border:1.5px solid var(--un)}
+.tg input:checked+span{color:var(--ink);border-color:var(--ink)}
+.tg input:checked+span::before{background:var(--acc);border-color:var(--acc);box-shadow:inset 0 0 0 2px var(--card)}
+.key{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--muted);margin-left:auto}
+.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px;border:1.5px solid}
+.kA{background:var(--add-bg);border-color:var(--add)!important}.kM{background:var(--mod-bg);border-color:var(--mod)!important}
+.kD{background:var(--del-bg);border-color:var(--del)!important}.kU{background:var(--card);border-color:var(--un)!important;border-style:dashed!important}
+.zm{position:absolute;z-index:2;right:12px;bottom:10px;display:inline-flex;gap:4px}
+.zm button{min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 360px;min-height:0}
+#wrap{position:relative;overflow:hidden;background-color:var(--bg);background-image:radial-gradient(var(--dot) 1.1px,transparent 1.4px);background-size:22px 22px}
+#svg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.drag #svg{cursor:grabbing}
+#vp{transform-origin:0 0;transition:transform .38s cubic-bezier(.2,.7,.2,1)}
+.drag #vp{transition:none}
+@media (prefers-reduced-motion:reduce){#vp{transition:none}}
+.crumbs{position:absolute;top:10px;left:12px;right:12px;z-index:2;display:flex;flex-wrap:wrap;gap:2px;font-size:14px;pointer-events:none}
+.crumbs button{pointer-events:auto;border:1px solid var(--line);background:var(--card);border-radius:8px;padding:5px 10px;min-height:34px}
+.crumbs button:last-child{border-color:var(--acc);font-weight:600}
+.crumbs em{align-self:center;color:var(--muted);font-style:normal;padding:0 2px}
+.hint{position:absolute;left:12px;bottom:8px;margin:0;font-size:13px;color:var(--muted);background:color-mix(in srgb,var(--bg) 85%,transparent);padding:2px 8px;border-radius:6px;pointer-events:none}
+#tip{position:absolute;z-index:3;max-width:300px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 11px;font-size:13px;line-height:1.4;box-shadow:0 6px 24px rgb(0 0 0/.18);pointer-events:none}
+#tip b{display:block;font-size:14px}
+#tip .tm{color:var(--muted)}
+#diff{position:absolute;z-index:4;left:12px;right:12px;bottom:12px;max-height:48%;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 40px rgb(0 0 0/.25)}
+#diff[hidden]{display:none}
+.dh{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line)}
+.dh b{flex:1;font-size:14px;overflow-wrap:anywhere}
+.dh button{border:1px solid var(--line);background:none;border-radius:8px;min-height:36px;padding:0 12px}
+#dp{margin:0;overflow:auto;padding:8px 0;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace}
+#dp div{padding:0 14px;white-space:pre}
+#dp .l\+{background:var(--add-bg);color:var(--ink)}
+#dp .l-{background:var(--del-bg);color:var(--ink)}
+#dp .none{white-space:normal;color:var(--muted);font-family:"Red Hat Text",sans-serif}
+
+aside{overflow:auto;border-left:1px solid var(--line);background:var(--panel)}
+.card{padding:16px 18px;border-bottom:1px solid var(--line)}
+.card h2{font:700 17px "Red Hat Display",sans-serif;margin:0 0 8px}
+.card p{margin:0 0 8px;font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:2px 10px}
+.pth{font:600 14px ui-monospace,monospace;overflow-wrap:anywhere;margin-bottom:6px}
+.pill{display:inline-block;font-size:13px;font-weight:600;border-radius:6px;padding:1px 8px;margin-right:6px;border:1.5px solid}
+.pA{color:var(--add);border-color:var(--add);background:var(--add-bg)}.pM{color:var(--mod);border-color:var(--mod);background:var(--mod-bg)}
+.pD{color:var(--del);border-color:var(--del);background:var(--del-bg)}.pU{color:var(--muted);border-color:var(--un)}
+.sm{font-size:13px;color:var(--muted)}
+.ai{border-left:3px solid var(--acc);padding-left:10px;margin:10px 0}
+.ai small{display:block;font-size:13px;color:var(--muted)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.acts button{border:1px solid var(--ink);background:var(--card);border-radius:10px;min-height:40px;padding:0 14px;font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) 3.2em;gap:8px;align-items:center;width:100%;text-align:left;border:0;background:none;padding:6px 2px;min-height:36px;border-radius:6px;font-size:14px}
+.row:hover{background:var(--card)}
+.rn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rb{height:9px;background:var(--line);border-radius:5px;overflow:hidden}
+.rb i{display:block;height:100%;border-radius:5px}
+.bA{background:var(--add)}.bM{background:var(--mod)}.bD{background:var(--del)}
+.rv{text-align:right;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.dep,.flag{display:flex;gap:10px;align-items:baseline;width:100%;text-align:left;border:0;background:none;padding:7px 4px;min-height:40px;border-radius:6px;font-size:14px}
+.dep:hover,.flag:hover{background:var(--card)}
+.dep.on{background:var(--card);box-shadow:inset 3px 0 0 var(--acc)}
+.dep b{flex:none;width:1.1em;font-size:17px;line-height:1}
+.dA b{color:var(--add)}.dR b{color:var(--del)}
+.dep span{overflow-wrap:anywhere}
+.dep small,.flag small{color:var(--muted);font-size:13px}
+.flag b{flex:none;width:9px;height:9px;border-radius:50%;background:var(--acc);margin-top:6px}
+
+/* graph */
+#svg text{font-family:"Red Hat Text",system-ui,sans-serif}
+.box{cursor:pointer}
+.box .bg{fill:var(--card);stroke:var(--un);stroke-width:1.3;stroke-dasharray:4 3}
+.sA .bg{fill:var(--add-bg);stroke:var(--add);stroke-dasharray:none}
+.sM .bg{fill:var(--mod-bg);stroke:var(--mod);stroke-dasharray:none}
+.sD .bg{fill:var(--del-bg);stroke:var(--del);stroke-dasharray:none}
+.open .bg{fill-opacity:.38}
+.grp .bg{fill:none;stroke:var(--acc);stroke-dasharray:2 5;stroke-width:1.6}
+.box.sel .bg{stroke:var(--acc);stroke-width:2.8;stroke-dasharray:none}
+.box:hover .bg{stroke-width:2.2}
+.hdz{fill:transparent}
+.nm{fill:var(--ink);font-size:13px;font-weight:700}
+.sU .nm{fill:var(--muted);font-weight:600}
+.sD:not(.open) .nm{text-decoration:line-through}
+.sx{fill:var(--muted);font-size:12px;font-weight:500}
+.ta{fill:var(--add);font-weight:700}.td{fill:var(--del);font-weight:700}
+.mA{fill:var(--add)}.mM{fill:var(--mod)}.mD{fill:var(--del)}
+.ph{cursor:pointer}
+.ph rect{fill:var(--bg);stroke:var(--un);stroke-dasharray:3 3}
+.ph:hover rect{stroke:var(--ink)}
+.ph text{fill:var(--muted);font-size:12px;font-weight:600}
+.e{fill:none;stroke:var(--un);pointer-events:none}
+.eA{stroke:var(--add)}.eR{stroke:var(--del);stroke-dasharray:7 5}
+.e.inf{stroke-dasharray:2 4;opacity:.8}
+.e.fade{opacity:.13}
+.e.hl{stroke:var(--acc);opacity:1}
+.eh{fill:none;stroke:transparent;stroke-width:12;cursor:help}
+.kU{fill:var(--un)}.kA{fill:var(--add)}.kR{fill:var(--del)}.kH{fill:var(--acc)}
+
+@media (max-width:900px){
+ body{display:block;height:auto}
+ main{display:block}
+ #wrap{height:72vh;min-height:420px}
+ aside{border-left:0}
+ .key{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header class="band">
+ <div class="top"><span class="brand">wadid</span><span>What did you do??</span><span class="sample">Sample data: a made-up commit to show what the finished report looks like</span></div>
+ <h1 id="title">Add retry with idempotency keys to checkout payments</h1>
+ <div class="meta" id="meta"></div>
+ <div class="figs" id="figs"></div>
+</header>
+
+<nav class="bar" aria-label="Map controls">
+ <div class="seg" role="group" aria-label="Zoom level">
+  <button data-l="0" aria-pressed="false">System</button><button data-l="1" aria-pressed="false">Module</button><button data-l="2" aria-pressed="false">File</button><button data-l="3" aria-pressed="false">Function</button>
+ </div>
+ <label class="tg"><input type="checkbox" id="full"><span>Full codebase</span></label>
+ <label class="tg"><input type="checkbox" id="ai"><span>AI grouping</span></label>
+ <label class="tg"><input type="checkbox" id="tests" checked><span>Tests</span></label>
+ <label class="tg"><input type="checkbox" id="gen"><span>Generated &amp; vendor</span></label>
+ <span class="key"><span><i class="kA"></i>Added</span><span><i class="kM"></i>Modified</span><span><i class="kD"></i>Deleted</span><span><i class="kU"></i>Unchanged neighbor</span></span>
+</nav>
+
+<main>
+ <section id="wrap" aria-label="Change map">
+  <div class="crumbs" id="crumbs"></div>
+  <div class="zm"><button id="zo" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="zi" aria-label="Zoom in">+</button></div>
+  <svg id="svg" role="img" aria-label="Nested boxes for the parts of the codebase this commit touched, with dependency arrows">
+   <defs>
+    <marker id="mU" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" class="kU"/></marker>
+    <marker id="mA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" class="kA"/></marker>
+    <marker id="mR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" class="kR"/></marker>
+    <marker id="mH" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" class="kH"/></marker>
+   </defs>
+   <g id="vp"><g id="gb"></g><g id="ge"></g></g>
+  </svg>
+  <div id="tip" hidden></div>
+  <div id="diff" hidden><div class="dh"><b id="dt"></b><button id="dx">Close</button></div><pre id="dp"></pre></div>
+  <p class="hint">Click a box to zoom in, click an open box's title to zoom out. Drag to pan, scroll to zoom.</p>
+ </section>
+
+ <aside>
+  <section class="card">
+   <h2>What this commit does</h2>
+   <p>Checkout payments now retry failed charges with exponential backoff. Each charge is protected by an idempotency key stored in a new database table, so a retry can't charge a customer twice. The legacy payment gateway is removed.</p>
+   <div class="chips"><span class="chip">Feature</span><span class="chip">Removal</span><span class="chip">Tests</span><span class="chip">Schema change</span></div>
+  </section>
+  <section class="card" id="selc"></section>
+  <section class="card"><h2>Dependency changes</h2><div id="deps"></div></section>
+  <section class="card"><h2>Worth a look</h2><div id="flags"></div></section>
+ </aside>
+</main>
+
+<script>
+{
+/* ---------- sample data (what graph.json + enrichment.json would carry) ---------- */
+const COMMIT={repo:"acme/shopfront",sha:"3f9c2e1",parent:"8b41d07",author:"coding agent",date:"Dec 16, 2026"};
+
+// [path, status A/M/D/U, added, deleted, tags, functions [name, status, added, deleted]]
+const FILES=[
+ ["payments/gateway/stripe_client.ts","M",86,41,"",[["createCharge","M",54,30],["refundCharge","M",12,6],["getCustomer","U"],["toStripeError","U"]]],
+ ["payments/gateway/retry.ts","A",142,0,"",[["withRetry","A",61,0],["backoff","A",22,0],["isRetryable","A",31,0]]],
+ ["payments/gateway/idempotency.ts","A",188,0,"",[["makeKey","A",18,0],["IdempotencyStore.claim","A",64,0],["IdempotencyStore.complete","A",29,0],["IdempotencyStore.sweep","A",41,0]]],
+ ["payments/gateway/config.ts","U",0,0,"",[["loadGatewayConfig","U"]]],
+ ["payments/checkout/checkout_service.ts","M",211,164,"",[["placeOrder","M",48,22],["chargeCard","M",93,40],["legacyCharge","D",0,78],["buildReceipt","U"]]],
+ ["payments/checkout/cart_totals.ts","U"],
+ ["payments/legacy/old_gateway.ts","D",0,312,"",[["OldGateway.charge","D",0,140],["OldGateway.void","D",0,96],["mapLegacyError","D",0,41]]],
+ ["payments/legacy/legacy_types.ts","D",0,58],
+ ["payments/refunds/refund_service.ts","U",0,0,"",[["refund","U"]]],
+ ["payments/refunds/refund_policy.ts","U"],
+ ["api/routes/checkout.ts","M",44,19,"",[["postCheckout","M",38,17],["getCheckoutStatus","U"]]],
+ ["api/routes/orders.ts","U"],
+ ["api/routes/products.ts","U"],
+ ["api/routes/users.ts","U"],
+ ["api/middleware/idempotency_header.ts","A",73,0,"",[["requireIdempotencyKey","A",51,0]]],
+ ["api/middleware/cors.ts","U"],
+ ["api/middleware/rate_limit.ts","U"],
+ ["api/server.ts","U"],
+ ["db/migrations/20261216_idempotency_keys.sql","A",38,0],
+ ["db/migrations/20261102_orders_index.sql","U"],
+ ["db/models/payment.ts","M",29,4,"",[["Payment.attachIdempotencyKey","A",21,0],["Payment.findByOrder","M",8,4]]],
+ ["db/models/order.ts","U"],
+ ["db/models/user.ts","U"],
+ ["db/models/product.ts","U"],
+ ["auth/session.ts","M",17,9,"",[["refreshToken","M",17,9],["createSession","U"]]],
+ ["auth/oauth.ts","U"],
+ ["auth/permissions.ts","U"],
+ ["shared/http/client.ts","M",23,11,"",[["request","M",23,11],["buildHeaders","U"]]],
+ ["shared/http/errors.ts","U"],
+ ["shared/logger.ts","U"],
+ ["shared/config.ts","U"],
+ ["shared/utils/format.ts","U"],
+ ["shared/utils/money.ts","U"],
+ ["web/checkout/CheckoutForm.tsx","U"],
+ ["web/checkout/PaymentStep.tsx","U"],
+ ["web/catalog/ProductGrid.tsx","U"],
+ ["web/catalog/ProductPage.tsx","U"],
+ ["web/app.tsx","U"],
+ ["tests/payments/retry.test.ts","A",214,0,"test"],
+ ["tests/payments/idempotency.test.ts","A",167,0,"test"],
+ ["tests/payments/checkout.test.ts","M",96,51,"test"],
+ ["tests/api/products.test.ts","U",0,0,"test"],
+ ["infra/terraform/main.tf","U"],
+ ["infra/docker/Dockerfile","U"],
+ ["docs/payments.md","M",31,6,"docs"],
+ ["docs/README.md","U",0,0,"docs"],
+ ["vendor/stripe-shim/index.js","U",0,0,"vendor"],
+ ["./bun.lock","M",512,240,"generated"],
+ ["./package.json","M",2,1]
+];
+
+// file imports: [from, to, status A added / R removed / U unchanged]
+const IMPORTS=[
+ ["payments/checkout/checkout_service.ts","payments/gateway/stripe_client.ts","U"],
+ ["payments/checkout/checkout_service.ts","payments/legacy/old_gateway.ts","R"],
+ ["payments/checkout/checkout_service.ts","payments/gateway/idempotency.ts","A"],
+ ["payments/checkout/checkout_service.ts","payments/checkout/cart_totals.ts","U"],
+ ["payments/gateway/stripe_client.ts","payments/gateway/retry.ts","A"],
+ ["payments/gateway/stripe_client.ts","shared/http/client.ts","U"],
+ ["payments/gateway/stripe_client.ts","payments/gateway/config.ts","U"],
+ ["payments/gateway/stripe_client.ts","vendor/stripe-shim/index.js","U"],
+ ["payments/gateway/retry.ts","shared/logger.ts","A"],
+ ["payments/gateway/idempotency.ts","db/models/payment.ts","A"],
+ ["api/routes/checkout.ts","payments/checkout/checkout_service.ts","U"],
+ ["api/routes/checkout.ts","api/middleware/idempotency_header.ts","A"],
+ ["api/middleware/idempotency_header.ts","payments/gateway/idempotency.ts","A"],
+ ["api/routes/checkout.ts","auth/session.ts","U"],
+ ["auth/session.ts","shared/http/client.ts","U"],
+ ["payments/legacy/old_gateway.ts","shared/http/client.ts","R"],
+ ["payments/legacy/old_gateway.ts","payments/legacy/legacy_types.ts","R"],
+ ["payments/refunds/refund_service.ts","payments/gateway/stripe_client.ts","U"],
+ ["payments/refunds/refund_service.ts","payments/refunds/refund_policy.ts","U"],
+ ["api/routes/orders.ts","payments/checkout/checkout_service.ts","U"],
+ ["api/server.ts","api/routes/checkout.ts","U"],
+ ["api/server.ts","api/routes/orders.ts","U"],
+ ["api/server.ts","api/routes/products.ts","U"],
+ ["api/server.ts","api/routes/users.ts","U"],
+ ["api/server.ts","api/middleware/cors.ts","U"],
+ ["api/server.ts","api/middleware/rate_limit.ts","U"],
+ ["payments/checkout/cart_totals.ts","shared/utils/money.ts","U"],
+ ["db/models/payment.ts","db/models/order.ts","U"],
+ ["api/routes/products.ts","db/models/product.ts","U"],
+ ["api/routes/users.ts","db/models/user.ts","U"],
+ ["api/routes/users.ts","auth/permissions.ts","U"],
+ ["auth/oauth.ts","auth/session.ts","U"],
+ ["shared/http/client.ts","shared/http/errors.ts","U"],
+ ["shared/http/client.ts","shared/config.ts","U"],
+ ["tests/payments/retry.test.ts","payments/gateway/retry.ts","A"],
+ ["tests/payments/idempotency.test.ts","payments/gateway/idempotency.ts","A"],
+ ["tests/payments/checkout.test.ts","payments/checkout/checkout_service.ts","U"],
+ ["tests/api/products.test.ts","api/routes/products.ts","U"],
+ ["web/app.tsx","web/checkout/CheckoutForm.tsx","U"],
+ ["web/app.tsx","web/catalog/ProductPage.tsx","U"],
+ ["web/checkout/CheckoutForm.tsx","web/checkout/PaymentStep.tsx","U"],
+ ["web/catalog/ProductPage.tsx","web/catalog/ProductGrid.tsx","U"],
+ ["web/catalog/ProductPage.tsx","shared/utils/format.ts","U"]
+];
+
+// function calls: [from, to, status, inferred 1/0] (heuristic resolution, decision D4)
+const C="payments/checkout/checkout_service.ts#",G="payments/gateway/";
+const CALLS=[
+ [C+"placeOrder",C+"chargeCard","U",0],
+ [C+"placeOrder",C+"buildReceipt","U",0],
+ [C+"chargeCard",G+"idempotency.ts#makeKey","A",0],
+ [C+"chargeCard",G+"idempotency.ts#IdempotencyStore.claim","A",1],
+ [C+"chargeCard",G+"idempotency.ts#IdempotencyStore.complete","A",1],
+ [C+"chargeCard",G+"stripe_client.ts#createCharge","U",0],
+ [C+"chargeCard",C+"legacyCharge","R",0],
+ [C+"legacyCharge","payments/legacy/old_gateway.ts#OldGateway.charge","R",1],
+ [C+"legacyCharge","payments/legacy/old_gateway.ts#mapLegacyError","R",0],
+ [G+"stripe_client.ts#createCharge",G+"retry.ts#withRetry","A",0],
+ [G+"stripe_client.ts#createCharge",G+"stripe_client.ts#toStripeError","U",0],
+ [G+"stripe_client.ts#createCharge","shared/http/client.ts#request","U",1],
+ [G+"stripe_client.ts#refundCharge",G+"retry.ts#withRetry","A",0],
+ [G+"retry.ts#withRetry",G+"retry.ts#backoff","A",0],
+ [G+"retry.ts#withRetry",G+"retry.ts#isRetryable","A",0],
+ [G+"idempotency.ts#IdempotencyStore.complete","db/models/payment.ts#Payment.attachIdempotencyKey","A",1],
+ ["api/routes/checkout.ts#postCheckout",C+"placeOrder","U",1],
+ ["api/routes/checkout.ts#postCheckout","api/middleware/idempotency_header.ts#requireIdempotencyKey","A",1],
+ ["payments/refunds/refund_service.ts#refund",G+"stripe_client.ts#refundCharge","U",1],
+ ["auth/session.ts#refreshToken","shared/http/client.ts#request","U",1],
+ ["payments/legacy/old_gateway.ts#OldGateway.charge","payments/legacy/old_gateway.ts#mapLegacyError","R",0]
+];
+
+// AI enrichment (labels only reference node ids that exist)
+const GROUPS={"Checkout flow":["payments","api","db"],"Platform":["shared","auth","infra"],"Storefront UI":["web"],"Quality and docs":["tests","docs","vendor","."]};
+const AI={
+ "payments":"Charges retry on transient failures and are deduplicated with idempotency keys. The legacy gateway is gone.",
+ "payments/gateway":"Adds the retry and idempotency building blocks and wires them into the Stripe client.",
+ "payments/gateway/stripe_client.ts":"createCharge now retries with backoff and sends an Idempotency-Key header.",
+ "payments/gateway/retry.ts":"New generic retry helper: exponential backoff with jitter, retrying only network errors and 5xx responses.",
+ "payments/gateway/idempotency.ts":"New store that claims one key per order attempt, so a retried request can't charge twice.",
+ "payments/checkout":"Checkout claims an idempotency key before charging and drops the legacy-gateway branch.",
+ "payments/checkout/checkout_service.ts":"chargeCard claims an idempotency key and reuses an earlier charge if one exists. legacyCharge is removed.",
+ "payments/legacy":"The whole legacy gateway module is deleted.",
+ "payments/legacy/old_gateway.ts":"Deleted. Its last caller was legacyCharge in checkout_service.ts.",
+ "api":"The checkout route now requires an Idempotency-Key header.",
+ "api/routes/checkout.ts":"postCheckout validates the Idempotency-Key header and passes it down to placeOrder.",
+ "api/middleware/idempotency_header.ts":"New middleware that rejects checkout requests without a valid Idempotency-Key (HTTP 400).",
+ "db":"New idempotency_keys table, and a Payment helper that links a key to a charge.",
+ "db/migrations/20261216_idempotency_keys.sql":"Creates idempotency_keys (key, order_id, charge_id, expires_at) with a unique index on key.",
+ "db/models/payment.ts":"Adds attachIdempotencyKey to record which key produced a charge.",
+ "auth":"The session refresh window grows from 1 to 5 minutes, and refresh calls now retry.",
+ "auth/session.ts":"The session refresh window grows from 1 to 5 minutes, and refresh calls now retry.",
+ "shared":"The HTTP client accepts a per-request retries option.",
+ "shared/http/client.ts":"request() takes an optional retries count, used by the auth refresh call.",
+ "tests":"New tests for retry and idempotency. Checkout tests are updated for the removed legacy path.",
+ "docs/payments.md":"Documents the Idempotency-Key header and the retry behaviour.",
+ "./bun.lock":"Lockfile churn from one added dependency.",
+ [G+"stripe_client.ts#createCharge"]:"Wraps the Stripe call in withRetry and sends the idempotency key.",
+ [G+"retry.ts#withRetry"]:"Calls fn, and on a retryable error waits backoff(attempt) and tries again, up to opts.retries.",
+ [G+"retry.ts#backoff"]:"Exponential delay (base × 2^attempt) with ±20% jitter, capped at 8 seconds.",
+ [G+"idempotency.ts#makeKey"]:"Builds a stable key from the order id and attempt number.",
+ [C+"chargeCard"]:"Claims an idempotency key first. If the key was already used, returns the earlier charge instead of charging again.",
+ [C+"legacyCharge"]:"Deleted together with the legacy gateway it called.",
+ [C+"placeOrder"]:"Passes the request's idempotency key through to chargeCard.",
+ ["auth/session.ts#refreshToken"]:"Refreshes 5 minutes before expiry instead of 1, and retries the refresh call twice."
+};
+const FLAGS=[
+ ["auth/session.ts","Auth session refresh changed. Nothing else in this commit is about auth, so check this was intended."],
+ ["payments/gateway/idempotency.ts","First direct import from payments/ into db/models: idempotency.ts → payment.ts."],
+ ["./bun.lock","bun.lock changed by 752 lines for a 3-line package.json change. Hidden by the generated-files filter."],
+ ["payments/legacy/old_gateway.ts","Legacy gateway deleted. Make sure no deployed config still sets useLegacyGateway."]
+];
+const DIFFS={
+ [G+"stripe_client.ts#createCharge"]:[
+  "  export async function createCharge(req: ChargeRequest): Promise<Charge> {",
+  "-   const res = await http.post(\"/v1/charges\", toStripeBody(req));",
+  "-   if (!res.ok) throw toStripeError(res);",
+  "-   return res.json();",
+  "+   return withRetry(async () => {",
+  "+     const res = await http.post(\"/v1/charges\", toStripeBody(req), {",
+  "+       headers: { \"Idempotency-Key\": req.idempotencyKey },",
+  "+     });",
+  "+     if (!res.ok) throw toStripeError(res);",
+  "+     return res.json();",
+  "+   }, { retries: 4, baseMs: 200 });",
+  "  }"],
+ [G+"retry.ts#withRetry"]:[
+  "+export async function withRetry<T>(fn: () => Promise<T>, opts: RetryOpts): Promise<T> {",
+  "+  let attempt = 0;",
+  "+  for (;;) {",
+  "+    try {",
+  "+      return await fn();",
+  "+    } catch (err) {",
+  "+      if (!isRetryable(err) || attempt >= opts.retries) throw err;",
+  "+      const wait = backoff(attempt++, opts.baseMs);",
+  "+      log.warn(\"payment call failed, retrying\", { attempt, wait });",
+  "+      await sleep(wait);",
+  "+    }",
+  "+  }",
+  "+}"],
+ [G+"idempotency.ts#makeKey"]:[
+  "+export function makeKey(orderId: string, attempt: number): string {",
+  "+  return createHash(\"sha256\").update(`${orderId}:${attempt}`).digest(\"hex\").slice(0, 32);",
+  "+}"],
+ [C+"chargeCard"]:[
+  "  async function chargeCard(order: Order, card: CardToken) {",
+  "-   if (flags.useLegacyGateway) return legacyCharge(order, card);",
+  "+   const key = makeKey(order.id, order.attempt);",
+  "+   const claim = await idempotency.claim(key);",
+  "+   if (claim.existing) return claim.existing;",
+  "    const charge = await createCharge({",
+  "      amount: order.total,",
+  "      currency: order.currency,",
+  "      source: card.id,",
+  "+     idempotencyKey: key,",
+  "    });",
+  "+   await claim.complete(charge.id);",
+  "    return charge;",
+  "  }"],
+ [C+"legacyCharge"]:[
+  "-async function legacyCharge(order: Order, card: CardToken) {",
+  "-  const gw = new OldGateway(config.legacyGatewayUrl);",
+  "-  const result = await gw.charge(order.total, card.id);",
+  "-  if (result.code !== \"00\") throw mapLegacyError(result);",
+  "-  return { id: result.ref, amount: order.total };",
+  "-}"],
+ ["auth/session.ts#refreshToken"]:[
+  "  export async function refreshToken(session: Session) {",
+  "-   const skew = 60_000;",
+  "+   const skew = 5 * 60_000;",
+  "    if (session.expiresAt - Date.now() > skew) return session;",
+  "-   return http.request(\"POST\", \"/auth/refresh\", { token: session.refresh });",
+  "+   return http.request(\"POST\", \"/auth/refresh\", { token: session.refresh }, { retries: 2 });",
+  "  }"]
+};
+
+/* ---------- build the hierarchy ---------- */
+const N=new Map();
+const mk=(id,kind,name,parent)=>{const n={id,kind,name,parent,kids:[],st:"U",a:0,d:0,tags:[]};N.set(id,n);if(parent)N.get(parent).kids.push(n);return n};
+const root=mk("root","root",COMMIT.repo,null);
+for(const [p,st,a=0,d=0,tg="",fns=[]] of FILES){
+ const parts=p.split("/");let par="root";
+ for(let i=0;i<parts.length-1;i++){
+  const id=parts.slice(0,i+1).join("/");
+  if(!N.has(id))mk(id,i?"module":"system",parts[i]==="."?"repo root":parts[i]+"/",par);
+  par=id;
+ }
+ const f=mk(p,"file",parts[parts.length-1],par);
+ Object.assign(f,{st,a,d,tags:tg.split(" ").filter(Boolean)});
+ for(const [fn,fs,fa=0,fd=0] of fns){const g=mk(p+"#"+fn,"function",fn+"()",p);Object.assign(g,{st:fs,a:fa,d:fd,tags:f.tags})}
+}
+root.gk=Object.entries(GROUPS).map(([name,sys])=>{
+ const g={id:"g:"+name,kind:"group",name,parent:"root",kids:sys.map(s=>N.get(s)),st:"U",a:0,d:0,tags:[]};
+ N.set(g.id,g);sys.forEach(s=>N.get(s).group=g.id);return g;
+});
+
+/* ---------- state ---------- */
+const S={ai:false,full:false,tests:true,gen:false,open:new Set(["root"]),all:new Set(),sel:"payments/checkout/checkout_service.ts",hl:null,level:2};
+let A=new Map(),REL=new Map(),NB=new Set(),BX=new Map(),ORDER=[],EDGES=[];
+const T={x:0,y:0,k:1};
+const $=id=>document.getElementById(id);
+const wrap=$("wrap"),svg=$("svg"),vp=$("vp"),tip=$("tip");
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=n=>n.toLocaleString("en-US");
+const kidsOf=n=>n.id==="root"&&S.ai?root.gk:n.kids;
+const parentOf=n=>S.ai&&n.kind==="system"?N.get(n.group):(n.parent?N.get(n.parent):null);
+const isDesc=(id,of)=>{let p=parentOf(N.get(id));while(p){if(p.id===of)return true;p=parentOf(p)}return false};
+const churn=n=>n.ra+n.rd;
+const rank=n=>n.rst==="U"?1:0;
+const expandable=n=>n.kind!=="function"&&kidsOf(n).some(k=>A.get(k.id));
+
+/* ---------- filters, rollup, relevance (changed + direct neighbors, D2) ---------- */
+function prepare(){
+ A=new Map();
+ const vis=f=>!(f.tags.includes("test")&&!S.tests)&&!((f.tags.includes("generated")||f.tags.includes("vendor"))&&!S.gen);
+ const alive=n=>{
+  let r=false;
+  if(n.kind==="file"){r=vis(n);n.kids.forEach(k=>A.set(k.id,r))}
+  else for(const k of kidsOf(n))if(alive(k))r=true;
+  A.set(n.id,r);return r;
+ };
+ alive(root);
+ const roll=n=>{
+  if(n.kind==="file"||n.kind==="function"){
+   n.ra=n.a;n.rd=n.d;n.rst=n.st;n.nf=n.kind==="file"&&n.st!=="U"?1:0;n.files=1;
+   n.mix={A:0,M:0,D:0};if(n.st!=="U")n.mix[n.st]=n.a+n.d;
+   if(n.kind==="file")n.kids.forEach(roll);
+   return;
+  }
+  let a=0,d=0,nf=0,files=0;const m={A:0,M:0,D:0},sts=new Set();
+  for(const k of kidsOf(n)){if(!A.get(k.id))continue;roll(k);a+=k.ra;d+=k.rd;nf+=k.nf;files+=k.files;for(const s in m)m[s]+=k.mix[s];sts.add(k.rst)}
+  const ch=[...sts].filter(s=>s!=="U");
+  Object.assign(n,{ra:a,rd:d,nf,files,mix:m,rst:!ch.length?"U":(sts.size===1?ch[0]:"M")});
+ };
+ roll(root);
+ NB=new Set();
+ for(const [f,t] of [...IMPORTS,...CALLS]){
+  if(!A.get(f)||!A.get(t))continue;
+  const cf=N.get(f).st!=="U",ct=N.get(t).st!=="U";
+  if(cf&&!ct)NB.add(t);if(ct&&!cf)NB.add(f);
+ }
+ REL=new Map();
+ const rel=n=>{let r=n.rst!=="U"||NB.has(n.id);for(const k of kidsOf(n))if(A.get(k.id)&&rel(k))r=true;REL.set(n.id,r);return r};
+ rel(root);
+}
+
+function shownKids(n){
+ const ks=kidsOf(n).filter(k=>A.get(k.id)).sort((a,b)=>rank(a)-rank(b)||churn(b)-churn(a));
+ if(S.full||S.all.has(n.id))return [ks,0];
+ const r=ks.filter(k=>REL.get(k.id));return [r,ks.length-r.length];
+}
+
+function setLevel(L){
+ S.level=L;S.open=new Set(["root"]);
+ const go=n=>{for(const k of kidsOf(n)){
+  if(!A.get(k.id)||!REL.get(k.id))continue;
+  if(k.kind==="group"){go(k);continue}
+  const o=k.kind==="system"?L>=1:k.kind==="module"?L>=2:k.kind==="file"?(L>=3&&k.rst!=="U"&&expandable(k)):false;
+  if(o){S.open.add(k.id);go(k)}
+ }};
+ go(root);
+}
+
+/* ---------- layout: nested boxes, shelf-packed ---------- */
+function leafSize(n){
+ if(n.rst==="U")return {w:124,h:48};
+ const s=Math.min(1,Math.log10(churn(n)+1)/Math.log10(2500));
+ return {w:Math.round(132+100*s),h:Math.round(52+26*s)};
+}
+let aspect=1.6;
+function measure(n){
+ const open=n.id==="root"||n.kind==="group"||(expandable(n)&&S.open.has(n.id));
+ if(!open){const s=leafSize(n);return {n,w:s.w,h:s.h,open:false}}
+ const [list,more]=shownKids(n);
+ const items=list.map(measure);
+ if(more)items.push({ph:true,n,w:108,h:40,count:more});
+ const isRoot=n.id==="root",PAD=isRoot?0:12,HEAD=isRoot?0:34,GAP=isRoot?28:14;
+ const maxW=items.reduce((m,i)=>Math.max(m,i.w),0);
+ const area=items.reduce((s,i)=>s+(i.w+GAP)*(i.h+GAP),0);
+ const rowMax=isRoot?Math.max(maxW,Math.sqrt(area*aspect)):Math.max(maxW,Math.sqrt(area)*1.3);
+ let x=0,y=0,rh=0,W=0;
+ for(const it of items){
+  if(x>0&&x+it.w>rowMax+1){x=0;y+=rh+GAP;rh=0}
+  it.x=x;it.y=y;x+=it.w+GAP;rh=Math.max(rh,it.h);W=Math.max(W,x-GAP);
+ }
+ const hw=isRoot?0:n.name.length*7.6+statText(n)[1]*6.6+44;
+ return {n,open:true,items,pad:PAD,head:HEAD,w:Math.max(W+2*PAD,hw),h:y+rh+HEAD+PAD};
+}
+function place(m,x,y){
+ m.X=x;m.Y=y;ORDER.push(m);
+ if(!m.ph)BX.set(m.n.id,m);
+ if(m.open)for(const it of m.items)place(it,x+m.pad+it.x,y+m.head+it.y);
+}
+
+/* ---------- drawing ---------- */
+const trunc=(s,k)=>s.length>k?s.slice(0,Math.max(1,k-1))+"…":s;
+function statText(n){
+ if(n.kind==="group")return ["AI group",8];
+ if(n.rst==="U"){const t=n.kind==="file"||n.kind==="function"?(NB.has(n.id)?"unchanged, linked":"unchanged"):`${n.files} files, unchanged`;return [esc(t),t.length]}
+ const a="+"+fmt(n.ra),d="−"+fmt(n.rd);
+ let s=`<tspan class="ta">${a}</tspan>  <tspan class="td">${d}</tspan>`,len=a.length+d.length+2;
+ if(n.kind!=="file"&&n.kind!=="function"){const f=` · ${n.nf} file${n.nf===1?"":"s"}`;s+=esc(f);len+=f.length}
+ return [s,len];
+}
+function boxSVG(m){
+ const {X:x,Y:y,w,h}=m;
+ if(m.ph)return `<g class="ph" data-ph="${esc(m.n.id)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8"/><text x="${x+w/2}" y="${y+h/2+4}" text-anchor="middle">+${m.count} more</text></g>`;
+ const n=m.n;if(n.id==="root")return "";
+ const ex=expandable(n)&&n.kind!=="group";
+ let s=`<g class="box s${n.rst}${m.open?" open":""}${S.sel===n.id?" sel":""}${n.kind==="group"?" grp":""}" data-id="${esc(n.id)}"><rect class="bg" x="${x}" y="${y}" width="${w}" height="${h}" rx="${n.kind==="function"?6:10}"/>`;
+ const tot=n.mix.A+n.mix.M+n.mix.D;
+ if(tot&&n.kind!=="function"&&n.kind!=="group"){
+  let sx=x+10;const sw=w-20;
+  for(const k of ["A","M","D"]){const ww=sw*n.mix[k]/tot;if(ww>.5)s+=`<rect class="m${k}" x="${sx}" y="${y+2}" width="${ww}" height="4" rx="1"/>`;sx+=ww}
+ }
+ const caret=ex?(m.open?"▾ ":"▸ "):"";
+ const [st,sl]=statText(n);
+ if(m.open){
+  const room=Math.floor((w-26-sl*6.6)/7.4);
+  s+=`<rect class="hdz" x="${x}" y="${y}" width="${w}" height="32"/><text class="nm" x="${x+11}" y="${y+23}">${esc(trunc(caret+n.name,room))}</text><text class="sx" x="${x+w-11}" y="${y+23}" text-anchor="end">${st}</text>`;
+ }else{
+  const room=Math.floor((w-20)/7.4);
+  s+=`<text class="nm" x="${x+10}" y="${y+24}">${esc(trunc(caret+n.name,room))}</text><text class="sx" x="${x+10}" y="${y+41}">${st}</text>`;
+ }
+ return s+"</g>";
+}
+function rep(id){let n=N.get(id);while(n&&!BX.has(n.id))n=parentOf(n);return n?n.id:null}
+function clip(b,tx,ty){
+ const cx=b.X+b.w/2,cy=b.Y+b.h/2,dx=tx-cx,dy=ty-cy;
+ if(!dx&&!dy)return {x:cx,y:cy};
+ const k=Math.min(dx?Math.abs(b.w/2/dx):1e9,dy?Math.abs(b.h/2/dy):1e9);
+ return {x:cx+dx*k,y:cy+dy*k};
+}
+function buildEdges(){
+ const agg=new Map();
+ const add=(f,t,st,inf,key)=>{
+  const a=rep(f),b=rep(t);
+  if(!a||!b||a===b||isDesc(a,b)||isDesc(b,a))return;
+  const k=a+"|"+b+"|"+st;let e=agg.get(k);
+  if(!e){e={a,b,st,w:0,inf:true,keys:[]};agg.set(k,e)}
+  e.w++;e.inf=e.inf&&!!inf;e.keys.push(key);
+ };
+ const skip=(f,t)=>!A.get(f)||!A.get(t)||(!S.full&&N.get(f).st==="U"&&N.get(t).st==="U");
+ IMPORTS.forEach(([f,t,st],i)=>{if(skip(f,t)||BX.get(f)?.open||BX.get(t)?.open)return;add(f,t,st,0,"i"+i)});
+ CALLS.forEach(([f,t,st,inf],i)=>{
+  if(skip(f,t))return;
+  if(!(BX.get(f.split("#")[0])?.open||BX.get(t.split("#")[0])?.open))return;
+  add(f,t,st,inf,"c"+i);
+ });
+ return [...agg.values()];
+}
+function edgeSVG(e,i){
+ const b1=BX.get(e.a),b2=BX.get(e.b);
+ const p1=clip(b1,b2.X+b2.w/2,b2.Y+b2.h/2),p2=clip(b2,b1.X+b1.w/2,b1.Y+b1.h/2);
+ const dx=p2.x-p1.x,dy=p2.y-p1.y,L=Math.hypot(dx,dy)||1;
+ const off=(e.st==="A"?16:e.st==="R"?-16:0)+L*.08;
+ const mx=(p1.x+p2.x)/2-dy/L*off,my=(p1.y+p2.y)/2+dx/L*off;
+ const hl=S.hl&&e.keys.includes(S.hl);
+ const selOk=!S.sel||!BX.has(S.sel)||[e.a,e.b].some(id=>id===S.sel||isDesc(id,S.sel));
+ const fade=!hl&&(S.hl||!selOk);
+ const sw=(e.st==="U"?1.3:2.3)+Math.log2(e.w)*1.2+(hl?1.2:0);
+ const d=`M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+ return `<path class="e e${e.st}${e.inf?" inf":""}${hl?" hl":""}${fade?" fade":""}" d="${d}" stroke-width="${sw.toFixed(1)}" marker-end="url(#m${hl?"H":e.st})"/><path class="eh" d="${d}" data-e="${i}"/>`;
+}
+
+function render(fit){
+ prepare();
+ const r=wrap.getBoundingClientRect();
+ aspect=Math.min(2.6,Math.max(.6,(r.width||900)/(r.height||600)));
+ BX=new Map();ORDER=[];
+ const m=measure(root);place(m,0,0);
+ $("gb").innerHTML=ORDER.map(boxSVG).join("");
+ EDGES=buildEdges();
+ $("ge").innerHTML=EDGES.map(edgeSVG).join("");
+ if(fit)fitView();
+ document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.l===S.level)));
+ panel();crumbs();
+}
+const apply=()=>{vp.style.transform=`translate(${T.x}px,${T.y}px) scale(${T.k})`};
+function fitView(){
+ const m=ORDER[0];if(!m)return;
+ const r=wrap.getBoundingClientRect(),top=54,bot=34;
+ const k=Math.min((r.width-32)/m.w,(r.height-top-bot)/m.h,1.5);
+ T.k=k;T.x=(r.width-m.w*k)/2;T.y=top+Math.max(0,(r.height-top-bot-m.h*k)/2);apply();
+}
+function zoomBy(f){
+ const r=wrap.getBoundingClientRect(),px=r.width/2,py=r.height/2,k2=Math.min(4,Math.max(.12,T.k*f));
+ T.x=px-(px-T.x)*k2/T.k;T.y=py-(py-T.y)*k2/T.k;T.k=k2;apply();
+}
+
+/* ---------- side panel ---------- */
+const short=p=>p.split("/").slice(-2).join("/");
+const KIND={root:"Repository",group:"AI group",system:"System",module:"Module",file:"File",function:"Function"};
+function aiText(n){
+ if(AI[n.id])return AI[n.id];
+ if(n.kind==="group")return "A component proposed by the AI, grouping related top-level directories.";
+ if(n.rst==="U")return NB.has(n.id)?"No changes. Shown because it depends on, or is used by, changed code.":"No changes.";
+ if(n.kind==="function")return n.rst==="A"?`New function, ${n.ra} lines.`:n.rst==="D"?`Removed function, ${n.rd} lines.`:`${n.ra+n.rd} lines changed.`;
+ return `${n.nf||1} changed file${n.nf===1?"":"s"}: +${fmt(n.ra)} −${fmt(n.rd)}.`;
+}
+function panel(){
+ const n=N.get(S.sel)||root;
+ const stl={A:"Added",M:"Modified",D:"Deleted",U:NB.has(n.id)?"Unchanged neighbor":"Unchanged"}[n.rst];
+ const path=n.id==="root"?COMMIT.repo:n.kind==="group"?n.name:n.id.replace("#"," › ")+(n.kind==="function"?"()":"");
+ let h=`<h2>Selected ${KIND[n.kind].toLowerCase()}</h2><div class="pth">${esc(path)}</div><span class="pill p${n.rst}">${stl}</span>`;
+ if(n.rst!=="U")h+=`<span class="sm">+${fmt(n.ra)} −${fmt(n.rd)} lines${n.kind!=="file"&&n.kind!=="function"?` in ${n.nf} files`:""}</span>`;
+ h+=`<div class="ai"><small>AI summary</small>${esc(aiText(n))}</div>`;
+ const kids=n.kind==="function"?[]:kidsOf(n).filter(k=>A.get(k.id)&&k.rst!=="U").sort((a,b)=>churn(b)-churn(a)).slice(0,7);
+ if(kids.length){
+  const mx=Math.max(...kids.map(churn),1);
+  h+=`<p class="sm">Most changed inside</p>`+kids.map(k=>`<button class="row" data-sel="${esc(k.id)}"><span class="rn">${esc(k.name)}</span><span class="rb"><i class="b${k.rst}" style="width:${Math.max(4,churn(k)/mx*100)}%"></i></span><span class="rv">${fmt(churn(k))}</span></button>`).join("");
+ }
+ const acts=[];
+ if(expandable(n)&&n.kind!=="group"&&n.id!=="root")acts.push(`<button id="bx">${BX.get(n.id)?.open?"Collapse":"Expand"}</button>`);
+ if(n.kind==="function")acts.push(`<button id="bd">Open diff</button>`);
+ if(acts.length)h+=`<div class="acts">${acts.join("")}</div>`;
+ $("selc").innerHTML=h;
+ $("deps").innerHTML=IMPORTS.map(([f,t,st],i)=>st==="U"?"":`<button class="dep d${st}${S.hl==="i"+i?" on":""}" data-k="i${i}" title="${esc(f+" → "+t)}"><b>${st==="A"?"+":"−"}</b><span>${esc(short(f))} → ${esc(short(t))}<br><small>${st==="A"?"Added":"Removed"} import</small></span></button>`).join("");
+ $("flags").innerHTML=FLAGS.map(([id,t])=>`<button class="flag" data-sel="${esc(id)}"><b></b><span>${esc(t)}<br><small>${esc(id)}</small></span></button>`).join("");
+}
+function crumbs(){
+ const chain=[];let c=N.get(S.sel);
+ while(c){chain.unshift(c);c=parentOf(c)}
+ $("crumbs").innerHTML=chain.map(n=>`<button data-c="${esc(n.id)}">${esc(n.id==="root"?COMMIT.repo:n.name)}</button>`).join("<em>/</em>");
+}
+function reveal(id){
+ const f=N.get(id);if(!f)return;
+ const file=f.kind==="function"?N.get(f.parent):f;
+ if(file.tags.includes("test")&&!S.tests){S.tests=true;$("tests").checked=true}
+ if((file.tags.includes("generated")||file.tags.includes("vendor"))&&!S.gen){S.gen=true;$("gen").checked=true}
+ prepare();
+ let c=f;
+ while(parentOf(c)){
+  const p=parentOf(c);
+  if(p.id!=="root"&&p.kind!=="group")S.open.add(p.id);
+  if(!REL.get(c.id))S.all.add(p.id);
+  c=p;
+ }
+}
+function openDiff(id){
+ const n=N.get(id),lines=DIFFS[id];
+ $("dt").textContent=id.replace("#"," › ")+"()";
+ $("dp").innerHTML=lines?lines.map(l=>`<div class="l${l[0]===" "?"":l[0]}">${esc(l)}</div>`).join(""):`<div class="none">This sample doesn't include a diff for ${esc(n.name)}. The real report shows the hunk for every changed function.</div>`;
+ $("diff").hidden=false;
+}
+
+/* ---------- interaction ---------- */
+let drag={on:false,moved:false},wt=0;
+svg.addEventListener("pointerdown",e=>{if(e.button)return;drag={on:true,moved:false,sx:e.clientX,sy:e.clientY,tx:T.x,ty:T.y}});
+addEventListener("pointermove",e=>{
+ if(!drag.on)return;
+ const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+ if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+ drag.moved=true;wrap.classList.add("drag");tip.hidden=true;
+ T.x=drag.tx+dx;T.y=drag.ty+dy;apply();
+});
+addEventListener("pointerup",()=>{if(drag.on){drag.on=false;wrap.classList.remove("drag")}});
+svg.addEventListener("wheel",e=>{
+ e.preventDefault();
+ const r=svg.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+ const k2=Math.min(4,Math.max(.12,T.k*Math.exp(-e.deltaY*.0015)));
+ T.x=px-(px-T.x)*k2/T.k;T.y=py-(py-T.y)*k2/T.k;T.k=k2;
+ wrap.classList.add("drag");apply();clearTimeout(wt);wt=setTimeout(()=>wrap.classList.remove("drag"),150);
+},{passive:false});
+svg.addEventListener("click",e=>{
+ if(drag.moved){drag.moved=false;return}
+ const ph=e.target.closest("[data-ph]");
+ if(ph){S.all.add(ph.dataset.ph);render(true);return}
+ const g=e.target.closest("[data-id]");
+ if(!g){if(S.hl){S.hl=null;render(false)}return}
+ const id=g.dataset.id,n=N.get(id),m=BX.get(id);
+ S.sel=id;S.hl=null;
+ if(n.kind==="function"){render(false);openDiff(id);return}
+ if(m.open){
+  if(e.target.closest(".hdz,.nm")&&n.kind!=="group"){S.open.delete(id);render(true)}else render(false);
+  return;
+ }
+ if(expandable(n)){S.open.add(id);render(true)}else render(false);
+});
+svg.addEventListener("pointermove",e=>{
+ if(drag.on)return;
+ const g=e.target.closest("[data-id]"),eh=e.target.closest("[data-e]");
+ let h="";
+ if(eh){
+  const x=EDGES[+eh.dataset.e];
+  const kind=x.keys.every(k=>k[0]==="c")?"call":x.keys.every(k=>k[0]==="i")?"import":"dependency";
+  const w={A:"added",R:"removed",U:"unchanged"}[x.st];
+  h=`<b>${esc(N.get(x.a).name)} → ${esc(N.get(x.b).name)}</b>${x.w} ${w} ${kind}${x.w>1?"s":""}${x.inf?' <span class="tm">(inferred)</span>':""}`;
+ }else if(g){
+  const n=N.get(g.dataset.id);
+  h=`<b>${esc(n.name)}</b><span class="tm">${KIND[n.kind]}${n.rst!=="U"?` · +${fmt(n.ra)} −${fmt(n.rd)}`:""}</span><br>${esc(aiText(n))}`;
+ }
+ if(!h){tip.hidden=true;return}
+ tip.innerHTML=h;tip.hidden=false;
+ const r=wrap.getBoundingClientRect();
+ tip.style.left=Math.min(e.clientX-r.left+14,r.width-tip.offsetWidth-8)+"px";
+ tip.style.top=Math.min(e.clientY-r.top+16,r.height-tip.offsetHeight-8)+"px";
+});
+svg.addEventListener("pointerleave",()=>{tip.hidden=true});
+document.querySelector("aside").addEventListener("click",e=>{
+ const s=e.target.closest("[data-sel]"),k=e.target.closest("[data-k]");
+ if(e.target.closest("#bx")){const id=S.sel;if(S.open.has(id))S.open.delete(id);else S.open.add(id);render(true);return}
+ if(e.target.closest("#bd")){openDiff(S.sel);return}
+ if(k){
+  const i=+k.dataset.k.slice(1),[f,t]=IMPORTS[i];
+  if(S.hl===k.dataset.k){S.hl=null;render(false);return}
+  reveal(f);reveal(t);S.open.delete(f);S.open.delete(t);S.hl=k.dataset.k;S.sel=f;render(true);return;
+ }
+ if(s){reveal(s.dataset.sel);S.sel=s.dataset.sel;S.hl=null;render(true)}
+});
+$("crumbs").addEventListener("click",e=>{
+ const b=e.target.closest("[data-c]");if(!b)return;
+ const c=b.dataset.c;
+ for(const id of [...S.open])if(id!=="root"&&isDesc(id,c))S.open.delete(id);
+ S.sel=c;S.hl=null;$("diff").hidden=true;render(true);
+});
+document.querySelectorAll(".seg button").forEach(b=>b.addEventListener("click",()=>{prepare();setLevel(+b.dataset.l);S.all.clear();S.hl=null;render(true)}));
+for(const id of ["full","ai","tests","gen"])$(id).addEventListener("change",e=>{S[id]=e.target.checked;if(id==="full"&&!S.full)S.all.clear();render(true)});
+$("zi").addEventListener("click",()=>zoomBy(1.25));
+$("zo").addEventListener("click",()=>zoomBy(.8));
+$("fit").addEventListener("click",fitView);
+$("dx").addEventListener("click",()=>{$("diff").hidden=true});
+addEventListener("keydown",e=>{
+ if(e.target.closest("input,textarea"))return;
+ if(e.key==="Escape")$("diff").hidden=true;
+ else if("1234".includes(e.key)&&e.key.length===1){prepare();setLevel(+e.key-1);render(true)}
+ else if(e.key==="f")fitView();
+});
+
+/* ---------- header figures ---------- */
+const ch=FILES.filter(f=>f[1]!=="U");
+const sumA=ch.reduce((s,f)=>s+(f[2]||0),0),sumD=ch.reduce((s,f)=>s+(f[3]||0),0);
+$("meta").innerHTML=`<span>${esc(COMMIT.repo)}</span><span>commit <code>${esc(COMMIT.sha)}</code> vs parent <code>${esc(COMMIT.parent)}</code></span><span>by ${esc(COMMIT.author)}</span><span>${esc(COMMIT.date)}</span>`;
+const figs=[["fa","+"+fmt(sumA),"lines added"],["fd","−"+fmt(sumD),"lines deleted"],["fm",String(ch.length),"files changed"],["fm",`+${IMPORTS.filter(i=>i[2]==="A").length} / −${IMPORTS.filter(i=>i[2]==="R").length}`,"imports added / removed"]];
+$("figs").innerHTML=figs.map(([c,v,l])=>`<div class="fig ${c}"><b>${v}</b><span>${l}</span></div>`).join("");
+
+/* ---------- start mid-use: drilled into payments/, checkout_service opened to functions ---------- */
+prepare();setLevel(0);S.level=-1;
+for(const id of ["payments","payments/checkout","payments/gateway","payments/legacy","payments/checkout/checkout_service.ts"])S.open.add(id);
+render(true);
+const ro=new ResizeObserver(()=>render(true));ro.observe(wrap);
+}
+</script>
+</body>
+</html>
