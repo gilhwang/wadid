@@ -4,23 +4,60 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 ## Current status
 
-**Phase:** Planning is complete. Implementation (M0) has not started.
+**Phase:** M1 (file-level change map) works end to end on real commits and PRs, and is pushed to `main`.
 
 | Milestone | Status |
 |---|---|
 | Planning | ✅ Done |
-| M0: Skeleton + Linux binary pipeline | ⬜ Not started |
-| M1: File-level change map | ⬜ Not started |
+| M0: Skeleton + Linux binary pipeline | ✅ Done (worktrees moved to M2, D7. The release workflow is written but hasn't run, because no tag has been pushed) |
+| M1: File-level change map | ✅ Done |
 | M2: Dependency edges | ⬜ Not started |
 | M3: Function level | ⬜ Not started |
 | M4: AI skill | ⬜ Not started |
 | M5: Hardening | ⬜ Not started |
 
-**Next up:** M0. Scaffold the TypeScript/Bun CLI, resolve commit input, set up the cached partial clone with parent/commit worktrees, and build the Linux binary.
+**Next up:** M2. Check out parent/commit worktrees, extract and resolve imports (TS/JS, Python, Go), diff the edges, draw added and removed arrows, and switch the default view to changed nodes plus their direct neighbors (with a layered ELK layout once there are edges).
 
 ## Progress log
 
 Newest first. Times are local (EST).
+
+### 2026-12-17 20:21
+`chore: push M0/M1 implementation and the example mock-up to GitHub`
+- Committed and pushed to `main` on `gilhwang/wadid`. `ci.yml` runs on this push. The release workflow waits for a `v*` tag.
+
+### 2026-12-17 20:19
+`viewer: larger type, title + author header, light/dark switch, drop brand`
+- Larger type everywhere. The page base goes from 13 to 15 px and graph labels from 12 to 14 px, with boxes resized to match.
+- Automatic fits no longer zoom out below 1.0, so labels always open at full size. When the map is bigger than the screen, it opens at its top-left corner. The **Fit** button still zooms all the way out for the overview.
+- The header leads with the commit or PR title at 20 px, with the contributor beside it in smaller type (a GitHub profile link, plus the git author name for commits). The repo and PR/commit link moved to a small line below. The "wadid what did you do??" brand was removed.
+- `graph.json` meta gains an optional `author` (`name`, `login`), taken from the GitHub API (`pr.user`, or the commit's `author`).
+- A theme switch (Auto / Light / Dark) is remembered per browser in `localStorage`. Forced themes use `:root[data-theme]` and override the OS setting in both directions. Graph colors and mix bars are re-rendered when the theme changes.
+- Checked in headless Chromium: light, forced dark, and dark OS with forced light. The theme persists across a reload, there are no page errors, and the 15 tests pass.
+
+### 2026-12-17 20:10
+`feat: M0 skeleton + M1 file-level change map (tested on pytorch/pytorch#180455)`
+- **CLI** (`src/cli.ts`): `wadid <input>`, `wadid analyze`, `wadid render`. It accepts commit URLs, `owner/repo@sha`, PR URLs and `owner/repo#N`. PRs are diffed as merge base..head, like GitHub's "Files changed" tab (D6).
+- **Fetch** (`src/git.ts`): a bare blobless cache per repo (`~/.cache/wadid/github.com/<owner>/<repo>.git`). The two commits are fetched shallowly by SHA into `refs/wadid/<sha>`, and blobs are fetched lazily by `git diff --numstat`. Metadata and merge bases come from the GitHub REST API, using `GITHUB_TOKEN`, `GH_TOKEN` or `gh auth token`. The git token goes in through `GIT_CONFIG_*` env vars, scoped to github.com.
+  - Bug found and fixed: checking for a commit with `cat-file -e` made git lazy-fetch the full pytorch history (398 MB). The cache now checks its own refs instead. A cold run on the pytorch PR is now **0.96 s and 1.1 MB**, and a warm run is 0.25 s.
+- **Graph** (`src/graph.ts`, `src/paths.ts`, `src/tags.ts`): system (top-level dirs plus `sys:.` for root files) → module → file over the whole tree. It records status (renames carry `renamedFrom`, deleted files come from the base side), churn and an added/modified/deleted mix rolled up to containers, GitHub diff anchors, and path-based noise tags (test, generated, vendor, docs).
+- **Viewer** (`src/viewer/`): Cytoscape.js draws the boxes and ELK `rectpacking` computes the nested geometry. Boxes are plain nodes with explicit sizes, not Cytoscape compounds, so ELK's padding and header space are honored exactly (D8). Features:
+  - Click to expand, with single-path chains auto-expanding (for example `aten` opens straight down to `aten/src/ATen/native`).
+  - Double-click to collapse, plus a breadcrumb and System/Module/File level buttons.
+  - "+N more" placeholders that page in 40 at a time, and a full-codebase toggle.
+  - Hide generated/vendor (on by default), tests and docs. Container stats are recomputed under the active filters.
+  - Hover tooltips, a side panel with "View diff on GitHub" and browse links, a changed-files list that reveals a file in the map, and light and dark themes.
+- **Output**: one self-contained HTML file plus compact `graph.json`. The HTML stores unchanged files as bare paths, which the viewer rebuilds, cutting the pytorch page from 9.5 MB to 3.9 MB. About 2 MB of that is the viewer bundle, mostly ELK.
+- **Build/release**: Bun comes in as an npm dev dependency. `npm run build` produces a standalone 113 MB `dist/wadid` (linux-x64), which was verified on the PR. There are also `ci.yml` (typecheck, tests, build) and `release.yml` (on `v*` tags, publishes `wadid-linux-x64` plus a sha256), as well as `install.sh` and a README.
+- **Tests**: 15 unit tests pass, covering input parsing, graph roll-ups, statuses and tags, diff parsing against a real local repo (renames, binary files, deletes, the empty-tree root commit), and HTML packing and `</script>` escaping. The viewer was checked in headless Chromium on pytorch PR #180455 (8 files, +297 −3, matching GitHub), pytorch `feb79813c1` (6 added + 10 modified) and this repo's rename and root commits. Levels, expand/collapse, paging, filters, reveal-from-list and dark mode were all exercised, with no page errors.
+- Known limits for M1: there are no edges yet, so the default view is changed nodes only. `.gitattributes` generated/vendored rules are left to M5. A renamed directory shows only at its new location.
+
+### 2026-12-17 20:08
+`docs: add example HTML report mock-up (docs/example/wadid-example.html)`
+- A self-contained mock-up of the final Change Map, with made-up sample data (an `acme/shopfront` commit that adds payment retries and idempotency keys).
+- It shows nested boxes for system → module → file → function, colored by added/modified/deleted and sized by churn, with a mix strip on containers. Dependency arrows are green when added and dashed red when removed. Inferred call edges are dotted.
+- Includes: click to expand and collapse, a breadcrumb to zoom back out, the default view of changed parts plus direct neighbors with "+N more" placeholders, toggles (full codebase, AI grouping, tests, generated/vendor), pan and zoom, hover tooltips, an AI summary in the side panel, a dependency-change list, "worth a look" flags, and a diff drawer for functions.
+- Hand-written SVG layout stands in for Cytoscape.js + ELK in this mock-up.
 
 ### 2026-12-17 19:50
 `docs: publish CLAUDE.md working rules to the repo`

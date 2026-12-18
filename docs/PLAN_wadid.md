@@ -160,9 +160,9 @@ First-wave languages: **TypeScript/JavaScript, Python, Go**. Others work at dire
 
 | # | Milestone | Deliverable |
 |---|---|---|
-| M0 | Skeleton | CLI scaffold, input resolution, cached partial clone, parent/commit worktrees, **Linux binary build + release pipeline from day one** (so problems embedding assets and WASM surface early) |
+| M0 | Skeleton | CLI scaffold, input resolution, cached partial clone (parent/commit worktrees moved to M2, D7), **Linux binary build + release pipeline from day one** (so problems embedding assets and WASM surface early) |
 | M1 | **File-level change map** (no parsing) | Top-level-directory hierarchy, color by status, size by churn, semantic zoom over system/module/file, "+N more" placeholders and expand on demand, single HTML output. With no edges yet, the default view is changed nodes only (neighbors arrive in M2). *Useful on its own.* |
-| M2 | Dependency edges | Import extraction + resolution (TS/JS, Python, Go), before/after edge diff, highlighted added/removed edges, aggregation up the hierarchy, **default view becomes changed + direct neighbors** |
+| M2 | Dependency edges | Parent/commit worktrees, import extraction + resolution (TS/JS, Python, Go), before/after edge diff, highlighted added/removed edges, aggregation up the hierarchy, **default view becomes changed + direct neighbors** |
 | M3 | Function level | tree-sitter symbols, hunk→symbol mapping, symbol status, heuristic call edges with confidence marking, diff-hunk drill-down |
 | M4 | AI skill | `SKILL.md`, `wadid summary`, enrichment schema + validation, grouping/labels/surprise flags, standalone API mode, `install-skill` |
 | M5 | Hardening | Renames/moves (similarity matching), workspace detection, performance on monorepos, noise rules, tests on real AI-generated commits |
@@ -172,7 +172,7 @@ The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 - **"How does it behave now?"**: before/after flow or sequence diagrams for the changed entry points.
 - **Guided tour**: an AI-ordered walkthrough of the change, step by step across the map.
 - **Risk overlay**: test coverage of changed nodes, public API changes, new cycles.
-- **More inputs**: PRs, commit ranges, and uncommitted local changes ("what did you *just* do?" right after an agent session).
+- **More inputs**: commit ranges (PRs are supported since M1, D6), and uncommitted local changes ("what did you *just* do?" right after an agent session).
 - **More platforms**: macOS and Windows binaries (Bun cross-compiles; needs path handling, cache location and `git` detection per OS, plus Homebrew/winget/scoop packaging).
 - **Precise call graph**: opt-in SCIP/LSP indexers per language for exact function-level edges, replacing heuristic ones where available.
 
@@ -184,6 +184,9 @@ The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 | D3 | The viewer uses **nested boxes with arrows** (Cytoscape.js + ELK). No circle-packing prototype. | 2026-12-17 |
 | D4 | Function-level call edges are **heuristic** (tree-sitter name resolution) and marked as inferred. Precise indexers are future work. | 2026-12-17 |
 | D5 | wadid ships as a **standalone binary** (Bun compile), **Linux only** for now. macOS and Windows come later. | 2026-12-17 |
+| D6 | **PR input** (`/pull/N`, `owner/repo#N`) is supported from M1. A PR is diffed as merge base..head, like GitHub's "Files changed" tab. | 2026-12-17 |
+| D7 | M0/M1 skip worktrees. A shallow blobless fetch plus `git ls-tree` / `git diff --numstat` is enough without parsing. Worktrees arrive in M2, when files must be parsed. | 2026-12-17 |
+| D8 | Boxes are drawn as plain Cytoscape nodes with explicit sizes from ELK, not as Cytoscape compound nodes. ELK `rectpacking` is used until edges exist, and M2 moves to a layered layout. | 2026-12-17 |
 
 ## 11. Open questions
 None right now.

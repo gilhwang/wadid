@@ -1,0 +1,24 @@
+{
+  "name": "wadid",
+  "version": "0.1.0",
+  "description": "What did you do?? Turn a GitHub commit or PR into an interactive visual change map.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build:viewer": "bun build src/viewer/main.ts --outfile dist/viewer.js --target browser --minify",
+    "build": "bun run build:viewer && bun build src/cli.ts --compile --minify --target bun-linux-x64 --outfile dist/wadid",
+    "dev": "bun run build:viewer && bun src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun run build:viewer && bun test"
+  },
+  "dependencies": {
+    "cytoscape": "^3.35.1",
+    "elkjs": "^0.9.3"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "@types/cytoscape": "^3.21.9",
+    "bun": "^1.4.5",
+    "typescript": "^7.1.2"
+  }
+}
