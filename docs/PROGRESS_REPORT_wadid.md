@@ -22,6 +22,16 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 Newest first. Times are local (EST).
 
+### 2026-12-17 20:26
+`docs: restyle docs/index.html to match the example report`
+- Uses the same tokens (`light-dark()` palette, magenta accent), Red Hat Display/Text fonts and navy band header as `docs/example/wadid-example.html`. The header has the "wadid / What did you do??" brand, a repo link, and figures for page count, folder count and total size.
+- Each folder is a rounded panel card on the dotted background, with accent-dot rows that show a hover rail. Forced `data-theme` light/dark still works.
+- Checked in headless Chromium in light, dark and at 390 px width. The list loads from the GitHub API with no layout overflow.
+
+### 2026-12-17 20:26
+`docs: link the GitHub Pages site from the README`
+- The README now links to https://gilhwang.github.io/wadid/ near the top.
+
 ### 2026-12-17 20:24
 `docs: publish docs/ with GitHub Pages and add an index of HTML pages`
 - GitHub Pages serves `main` → `/docs` at https://gilhwang.github.io/wadid/. `docs/.nojekyll` makes Pages serve the files as they are, with no Jekyll processing.

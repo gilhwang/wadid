@@ -3,6 +3,9 @@
 AI agents write huge diffs. wadid turns a GitHub commit or PR into an interactive map of
 **where the change touched the codebase**, so you can see its shape before you read any code.
 
+**Docs and example reports: https://gilhwang.github.io/wadid/** (every HTML page in [docs/](docs/),
+served by GitHub Pages)
+
 Status: **M1, file-level change map.** See [docs/PLAN_wadid.md](docs/PLAN_wadid.md) and
 [docs/PROGRESS_REPORT_wadid.md](docs/PROGRESS_REPORT_wadid.md).
 
