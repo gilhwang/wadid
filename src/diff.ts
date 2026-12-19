@@ -91,6 +91,11 @@ export function parseUnifiedDiff(text: string): FileDiff[] {
   return files;
 }
 
+// Very long lines (minified or inlined code, such as a committed HTML report) are cut to this
+// many characters, with a note of how much was cut: one such line can weigh megabytes.
+export const MAX_LINE = 500;
+const shortLine = (l: string) => (l.length <= MAX_LINE + 1 ? l : `${l.slice(0, MAX_LINE + 1)} … [${(l.length - MAX_LINE - 1).toLocaleString("en-US")} more characters]`);
+
 // Keep the embedded diff bounded: big generated diffs would otherwise dominate the page.
 export function capHunks(diffs: FileDiff[], perFile = 800, total = 30_000): Record<string, { hunks: Hunk[]; truncated?: boolean }> {
   const out: Record<string, { hunks: Hunk[]; truncated?: boolean }> = {};
@@ -99,7 +104,8 @@ export function capHunks(diffs: FileDiff[], perFile = 800, total = 30_000): Reco
     let left = Math.min(perFile, budget);
     const hunks: Hunk[] = [];
     let truncated = false;
-    for (const h of d.hunks) {
+    for (const raw of d.hunks) {
+      const h = raw.lines.some((l) => l.length > MAX_LINE + 1) ? { ...raw, lines: raw.lines.map(shortLine) } : raw;
       if (left <= 0) {
         truncated = true;
         break;

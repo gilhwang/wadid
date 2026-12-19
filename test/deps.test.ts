@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { analyzeDeps } from "../src/deps.ts";
-import { capHunks, parseUnifiedDiff } from "../src/diff.ts";
+import { capHunks, MAX_LINE, parseUnifiedDiff } from "../src/diff.ts";
 import { diffFiles, git, listBlobs, listFiles } from "../src/git.ts";
 import { buildGraph } from "../src/graph.ts";
 import { packGraph, unpackGraph } from "../src/pack.ts";
@@ -112,4 +112,11 @@ diff --git a/gone.py b/gone.py
   expect(capped["f.py"]).toMatchObject({ truncated: true });
   expect(capped["f.py"]!.hunks[0]!.lines).toHaveLength(3);
   expect(capped["gone.py"]!.hunks[0]!.lines).toEqual(["-a"]);
+});
+
+test("capHunks cuts very long lines and says how much", () => {
+  const long = "+" + "x".repeat(MAX_LINE + 1234);
+  const [h] = capHunks([{ path: "a.html", oldPath: "a.html", addedLines: new Set([1, 2]), deletedLines: new Set(), hunks: [{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 2, header: "", lines: [long, "+short"] }] }])["a.html"]!.hunks;
+  expect(h!.lines[0]).toBe(`+${"x".repeat(MAX_LINE)} … [1,234 more characters]`);
+  expect(h!.lines[1]).toBe("+short");
 });
