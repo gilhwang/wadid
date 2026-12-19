@@ -92,6 +92,58 @@ export interface Graph {
   groups: unknown[];
   hunks?: Record<string, { hunks: Hunk[]; truncated?: boolean }>; // diff per changed file (head path)
   tour?: Tour; // the guided tour (tour.ts); render builds it when an older graph.json lacks it
+  ai?: GraphAi; // AI insights for the whole change, merged from enrichment.json (enrich.ts, PLAN §5)
+}
+
+// ---------- AI insights (M4, PLAN §5; written by the host agent, validated by enrich.ts) ----------
+
+// A line range in one step's code excerpt: head-side numbers for added and context lines,
+// base-side numbers for removed lines.
+export interface Cite {
+  path: string;
+  side: "head" | "base";
+  lines: [number, number];
+}
+
+export interface AiClaim {
+  text: string;
+  cites: Cite[]; // at least one, inside the step's excerpt
+}
+
+export interface AiFlag {
+  level: "info" | "warn";
+  text: string;
+  cites?: Cite[]; // step flags
+  nodes?: string[]; // cross-cutting flags
+}
+
+export interface TourStepAi {
+  title?: string;
+  purpose?: string;
+  behavior?: AiClaim[];
+  flags?: AiFlag[];
+  tests?: string;
+  collapse?: boolean; // a mechanical step the viewer folds together with its collapsed neighbors
+}
+
+export interface Chapter {
+  title: string;
+  intro?: string;
+  steps: string[]; // consecutive tour step ids, in tour order
+}
+
+export interface Evidence {
+  source: "pr" | "commit" | "comment" | "session";
+  quote: string;
+}
+
+export interface GraphAi {
+  by: string; // the agent and model that wrote it
+  intent?: { text: string; evidence: Evidence[]; guess?: boolean }; // guess: no evidence held up
+  glossary?: { term: string; text: string }[];
+  chapters?: Chapter[];
+  flags?: AiFlag[]; // cross-cutting
+  recap?: string;
 }
 
 // ---------- guided tour ----------
@@ -123,7 +175,7 @@ export interface TourStep {
   path?: string; // the file it lives in
   added: number;
   deleted: number;
-  ai?: { title?: string; purpose?: string; details?: string[] };
+  ai?: TourStepAi;
 }
 
 export interface Tour {

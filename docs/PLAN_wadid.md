@@ -27,13 +27,13 @@ An interactive graph of the **whole codebase**, with the change drawn on top of 
 ## 3. User experience
 
 ```bash
-# One-shot: analyze, enrich with AI if available, render, open in the browser
+# One-shot, deterministic (no AI): analyze, render, open in the browser
 wadid https://github.com/owner/repo/commit/<sha>
 wadid owner/repo@<sha>
 
-# Inside Claude Code (or another agent), through the skill
+# With AI insights: inside Claude Code (or another agent), through the skill (D16)
 > /wadid https://github.com/owner/repo/commit/<sha>
-> "what did you do in that last commit?"   → the skill runs wadid
+> "what did you do in that last commit?"   → the skill runs wadid and writes the insights
 ```
 
 Output: a **single self-contained HTML file** (works offline, easy to share or attach to a PR) plus `graph.json` (a machine-readable change graph).
@@ -43,7 +43,7 @@ In the viewer:
 - **Expand on demand:** click a node to reveal its own neighbors, open a "+N more" placeholder to show what it hides, or switch on the "Full codebase" toggle.
 - Click or zoom into a node to expand it. A breadcrumb (`system / payments / api.ts / createCharge()`) lets the user zoom back out.
 - Hovering a node shows stats (+/− lines, change type) and the AI one-liner ("Adds retry with backoff to charge creation").
-- Toggles: full codebase on/off, AI component grouping on/off (when enrichment exists), hide tests/generated/vendor files.
+- Toggles: full codebase on/off, AI chapters on/off (when enrichment exists, §5.7), hide tests/generated/vendor files.
 - A side panel lists the added and removed dependencies. Clicking one highlights the edge.
 - From function level, "Open diff" shows the actual hunk, as the last step of the drill-down.
 - **Start Guided Tour** (a green button in the header) opens the change as a walkthrough in a new tab: one step at a time, moved through with the arrow keys. Steps follow the dependencies (definitions before their uses, tests last). Each step gives the main point, then what the change does, then the code. An overview opens the tour and a recap closes it (D14, D15).
@@ -55,8 +55,8 @@ In the viewer:
  commit ──▶ │ 1.Fetch ─▶ 2.Diff ─▶ 3.Parse (before/after) ─▶ 4.Build graph ─▶ 5.Diff graphs │──▶ graph.json
             └───────────────────────────────────────────────────────────────────────────────┘
                                                                                       │
-            ┌──────────── AI layer (skill or built-in API call, optional) ────────────┐ │
-            │ 6. Enrich: group into components, name them, one-liners, flag surprises│◀┘
+            ┌──────────── AI layer (the host agent, through the skill; optional) ─────┐ │
+            │ 6. Enrich: behavior, intent, chapters, flags, node one-liners (§5)     │◀┘
             └──────────────────────────────────────────────────────────────────────────┘
                                                                                       │
             ┌──────────────────────────── Renderer ───────────────────────────────────┐ ▼
@@ -107,34 +107,123 @@ The stable interface between the CLI, the AI and the viewer:
 }
 ```
 
-## 5. The AI layer: skill + CLI
+## 5. The AI layer (M4 design): skill mode only
 
-The CLI never depends on the AI for correctness. The AI makes the map **readable**.
+The CLI never depends on the AI for correctness. The AI makes the map and the tour **understandable**.
 
-### 5.1 What the AI does
-- **Optional component grouping:** proposes human-meaningful components ("Billing", "Auth", "Web UI") across directories. This is shown only when the user turns on the "AI grouping" toggle. The default System level is always the top-level directories.
-- **Labels:** a one-line "what changed and why" for each changed node, at every zoom level (for parents, the summary of their children).
-- **Change intent tags:** feature / refactor / fix / test / config / rename-only.
-- **Tour text:** the purpose and explanation of each guided-tour step (`tour.steps[].ai`), written over the deterministic order and facts (D14).
-- **Surprise flags:** changes outside the apparent intent of the commit ("this commit is about billing, but it also touched `auth/session.ts`"), new dependency cycles, new cross-layer edges.
+**Skill mode only (D16).** wadid never calls a model itself: there is no API key, no AI SDK and no network call to an AI provider. The AI work is done by the agent the user is already working in (Claude Code or another agent), driven by `SKILL.md`. Run on its own, `wadid` produces the deterministic map and tour, exactly as today. Why:
+- **No credentials or extra cost** to manage in the binary, and no prompt or model plumbing to maintain in two places.
+- **Better evidence of intent.** Right after an agent session, the agent knows *why* it made the change ("what did you just do?"). That beats anything wadid could infer from the diff.
+- **One path to tune.** The prompts live in `SKILL.md` and the input bundle, not in Go-between code.
 
-### 5.2 How the AI stays grounded
-- The CLI produces a **token-budgeted summary** (`wadid summary`): the tree of changed nodes with stats, edge deltas, and truncated hunks for the most important nodes.
-- The AI writes `enrichment.json`, which may **only reference existing node IDs**. The CLI validates it against a schema and drops anything that doesn't resolve.
+### 5.1 Goal: insights, not an inventory
+Listing the added, modified and deleted functions is what the deterministic layer already does. The AI adds what the graph can't: **what behavior changed, how the steps fit into one story, and what deserves a closer look.** "This function does X" is the least valuable output, because a reviewer can read that from the code.
 
-### 5.3 Two ways to run
-| Mode | How enrichment happens |
-|---|---|
-| **Skill mode** (inside Claude Code or another agent) | `SKILL.md` drives the agent: `wadid analyze` → `wadid summary` → agent writes `enrichment.json` → `wadid render --enrich enrichment.json` → open. Uses the agent's own model and context, so no API key is needed. |
-| **Standalone CLI** | `wadid <commit>` calls the Claude API directly when `ANTHROPIC_API_KEY` is set (model configurable). `--no-ai` renders the pure structural map. |
+### 5.2 What the AI produces
+| Insight | Where it shows | Example (pytorch PR #180455, `_int_mm_dtype_out_cpu`) |
+|---|---|---|
+| **Behavior change** (before → after) | Tour step "What it does", map hover | "Adds the CPU kernel for `_int_mm.dtype`: checks shapes and dtypes, tries MKLDNN on AArch64, otherwise falls back to a portable loop that adds up in int32 and writes float32 or bf16." |
+| **How it connects** | Step purpose | "Wraps the kernel from step 4. Step 6 is the public entry point that allocates the output and calls this." |
+| **Intent**, with evidence | Overview, chapter intros | "Lets int8 matmul output float directly, so AArch64 skips a separate dequantize step." (quoting the PR description) |
+| **Review flags** | ⚠ badge on the step and the node | "An MKLDNN failure is caught and only warned, then the slow path runs quietly. A performance regression would go unnoticed." |
+| **Chapters** | Tour sections; optional groups on the map | "1. The kernel · 2. Registering the op · 3. Meta and compile support · 4. Tests" |
+| **Surprises** | Overview and flags | "This PR is about int8 matmul, but it also changes `HasDecompTest.expect`" (changes outside the apparent intent, new dependency cycles) |
+| **Collapsed mechanical steps** | One tour step instead of many | "12 call sites updated for the new `analyze(input, opts)` signature" |
+| **Test mapping** | Step footer | "Covered by `test__int_mm_dtype_cpu` (step 12). Not covered: the bf16 output on the fallback path." |
+| **Glossary** | Overview | MKLDNN/oneDNN, meta function, Inductor decomposition |
+| **Node one-liners** | Map hover and side panel, folder roll-ups (`ai.summary`) | "Adds the int8→float matmul path for AArch64" on `aten/src/ATen/native/mkldnn` |
+| **Recap** | Last tour step | A few sentences on the whole change, not a list of step titles |
 
-### 5.4 CLI commands
+### 5.3 Flow
+`SKILL.md` drives the agent through these steps:
+1. `wadid analyze <input> -o <dir>`: the deterministic graph and tour, as today.
+2. `wadid summary <dir>`: the **input bundle** (§5.4), in tour order. For big changes it comes in parts (`--part N`), so each part fits the agent's context.
+3. **Pass 1, step by step, in tour order.** The agent explains each step while it can see its short summaries of the earlier steps. This is where the dependency order pays off: helpers are explained before their callers, so the text can say "uses the packing helper from step 3" instead of explaining it again. Small steps go in batches. For large changes, the skill may hand chapters to subagents.
+4. **Pass 2, the whole change.** From the step summaries (not the code), the agent writes the intent, chapters, folder one-liners, cross-cutting flags, the glossary and the recap.
+5. The agent writes `enrichment.json` (§5.5).
+6. `wadid render <dir> --enrich enrichment.json`: validates it (§5.6), prints what it dropped and why, merges the rest into `graph.json` (the `ai` slots) and writes the HTML.
+7. The agent opens the report and gives the user the overview in a few lines.
+
+Trivial steps (blank-only edits, pure renames, lockfiles) keep the template text: the skill tells the agent to skip them.
+
+### 5.4 The input bundle (`wadid summary`)
+Markdown, because an agent reads it. Each step starts with its id. Code lines are numbered `H<n>` (head side: added and unchanged lines) and `B<n>` (base side: removed lines), the numbers citations use. `--json` gives the binding ids, the tour and the metadata as data, and `--template` gives an `enrichment.json` skeleton with every step id.
+- **Global:** the PR description or commit message, the systems touched, stats, and the tour outline (step ids, titles, dependencies).
+- **Per step:** the code excerpt before and after, **with line numbers** (claims cite them); the signatures of what it calls and what calls it, including unchanged code; the leading comment; the tests that call it; the deterministic facts already in the step.
+- **Budget:** a fixed number of tokens per step (`--budget`). Big steps are cut in order of importance: signature first, then the changed lines, then context. A cut is marked as such, so the agent doesn't take a missing line as absent code.
+
+### 5.5 `enrichment.json`
+```jsonc
+{
+  "version": 1,
+  "for": { "commit": "<head sha>", "tour": "<hash of step ids>" }, // binds it to one graph and tour
+  "by": "claude-code / <model>",                                   // shown in the report
+  "intent": { "text": "…", "evidence": [{ "source": "pr" | "commit" | "comment" | "session", "quote": "…" }] },
+  "glossary": [{ "term": "MKLDNN", "text": "…" }],
+  "chapters": [{ "title": "The kernel", "intro": "…", "steps": ["sym:…", "sym:…"] }],
+  "steps": {
+    "<step id>": {
+      "title": "…", "purpose": "…",
+      "behavior": [{ "text": "…", "cites": [{ "path": "…", "side": "head" | "base", "lines": [3867, 3876] }] }],
+      "flags": [{ "level": "info" | "warn", "text": "…", "cites": [ … ] }],
+      "tests": "…",
+      "collapse": false            // true: a mechanical step the viewer can fold into its neighbors
+    }
+  },
+  "nodes": { "<node id>": { "summary": "…" } },
+  "flags": [{ "level": "warn", "text": "…", "nodes": ["…"] }],  // cross-cutting
+  "recap": "…"
+}
 ```
-wadid <commit>                    one-shot (analyze → enrich? → render → open)
-wadid analyze <commit> -o dir     stages 1–5, writes graph.json
-wadid summary <dir> [--budget N]  compact text/JSON summary for an LLM
-wadid render <dir> [--enrich f]   writes self-contained HTML
-wadid install-skill [--agent claude]  installs SKILL.md (e.g. ~/.claude/skills/wadid/)
+
+### 5.6 Validation (`wadid render --enrich`)
+The AI may only annotate what the graph already contains. The rules:
+- **It must match the graph.** If `for.commit` or the tour hash doesn't match, the whole file is rejected.
+- **Ids must exist.** Entries for unknown step or node ids are dropped.
+- **Citations must hold.** Each behavior statement and flag needs at least one citation inside that step's excerpt. Uncited behavior and flags are dropped. Citations let the viewer highlight the cited lines.
+- **"Why" needs evidence.** Intent without a quoted source is kept, but shown as a guess ("appears to…").
+- **The order stays deterministic.** Chapters must list every step once, in tour order, as consecutive runs. The AI may group steps, but never move code before what it depends on.
+- **Length limits** per field, so one step can't turn into an essay.
+- A short **report** lists everything dropped, so the skill can fix it and run `render` again.
+
+### 5.7 In the viewer
+- **Tour:** AI text replaces the template title, purpose and bullets. Hovering a behavior bullet highlights the lines it cites. Flags appear as ⚠ notes. Chapters get a header, and the progress bar shows chapter boundaries. Steps marked `collapse` fold into one line with a count.
+  - The deterministic facts stay available under "Facts from the graph", so the reader can check the AI against them. AI text carries no badge (the user's call: it read as noise). The "Facts from the graph" fold, the citations and the ⚠/ℹ cards are what set it apart.
+- **Map:** node and folder one-liners on hover and in the side panel, ⚠ on flagged nodes and every folder above them, the step and cross-cutting flags in the side panel (linking to their tour step), the intent under the title, and a "Chapters" toggle that colors boxes by chapter (not built yet).
+- With no enrichment, nothing changes: the report is today's deterministic one.
+- Chapters group the *change*. Grouping the *codebase* into named components (D1) stays a later option, and the System level stays the top-level directories.
+
+### 5.8 Large changes
+The tour of a big change (107 steps for wadid's own M2 commit) is fixed more by **structure** than by better prose: chapters, plus collapsing mechanical edits. The skill asks for these first. Within chapters, step text can be shorter.
+
+### 5.9 Evaluation
+- **A test set of real changes** with a human-written explanation: pytorch #180455, wadid's own commits, and (with M5) real AI-agent commits.
+- **Measures:**
+  - factual accuracy: each cited claim checked against the code, by hand or by an AI judge;
+  - coverage: whether the key changes are mentioned;
+  - understanding: a short quiz answered after reading the tour.
+- **Thumbs up/down** on each step's AI text in the viewer (stored locally), to learn which kinds of insight people value.
+
+### 5.10 Slices
+Status: M4a is done. In M4b, the one-liners, ⚠ marks, flags panel and intent are done; the Chapters toggle, thumbs up/down and the evaluation set remain.
+- **M4a: tour insights.**
+  - Build `wadid summary` with parts and a budget, the `enrichment.json` schema, and `render --enrich` with validation and its report.
+  - In the tour viewer: AI text, citation highlights, flags, chapters and collapse.
+  - Write `SKILL.md` and `wadid install-skill`.
+  - Try it on pytorch #180455 and the M2 commit.
+- **M4b: the map and evaluation.**
+  - Node and folder one-liners, flag badges, and the Chapters toggle on the map.
+  - The test set and its measures.
+
+### 5.11 CLI commands
+```
+wadid <commit>                         one-shot, deterministic: analyze → render → open
+wadid analyze <commit> -o dir          stages 1–5, writes graph.json (with the tour)
+wadid summary <dir> [--part N] [--budget N] [--json | --template]
+                                       the input bundle for the agent (§5.4)
+wadid render <dir> [--enrich file]     validates the enrichment, merges it into graph.json,
+                                       writes the self-contained HTML
+wadid install-skill [--dir path]       installs SKILL.md (default ~/.claude/skills/wadid/)
 ```
 
 ## 6. Technology choices (proposed)
@@ -147,7 +236,7 @@ wadid install-skill [--agent claude]  installs SKILL.md (e.g. ~/.claude/skills/w
 | Git | system `git` + `gh`/GitHub REST for metadata | Partial clone and worktrees are fast and handle huge repos |
 | Viewer graph | **Nested boxes with arrows**: **Cytoscape.js** (compound nodes + expand/collapse) with **ELK** layered layout | Compound nesting maps directly onto system→module→file→function, and arrows make added/removed dependencies easy to follow. Expand-on-demand keeps the node count small. Use incremental layout so boxes don't jump when one expands |
 | Bundling | Vite → single inlined HTML. The viewer bundle and the tree-sitter WASM grammars are embedded in the binary | Offline and shareable, and the binary is one file |
-| AI (standalone) | Anthropic SDK | Optional dependency |
+| AI | The host agent (Claude Code or another), driven by `SKILL.md` (D16) | wadid has no AI dependency and makes no model calls |
 
 First-wave languages: **TypeScript/JavaScript, Python, Go, C/C++** (C/C++ added by D10). Others work at directory/file level without symbols or edges until a grammar adapter is added. That is a graceful fallback.
 
@@ -167,13 +256,13 @@ First-wave languages: **TypeScript/JavaScript, Python, Go, C/C++** (C/C++ added 
 | M2 | Dependency edges | Parent/commit worktrees, import extraction + resolution (TS/JS, Python, Go), before/after edge diff, highlighted added/removed edges, aggregation up the hierarchy, **default view becomes changed + direct neighbors** |
 | M3 | Function level | tree-sitter symbols, hunk→symbol mapping, symbol status, heuristic call edges with confidence marking, diff-hunk drill-down |
 | M3.5 | Guided tour | Steps from the changed symbols and files, dependency order (calls, then imports), declaration + definition and moved functions merged, tiny neighbors grouped, deterministic text, a tour page at `#tour` in the same HTML (D14, D15) |
-| M4 | AI skill | `SKILL.md`, `wadid summary`, enrichment schema + validation, grouping/labels/surprise flags, standalone API mode, `install-skill` |
+| M4 | AI skill (skill mode only, D16) | §5. **M4a:** `wadid summary`, `enrichment.json` schema, `render --enrich` validation, AI text, citations, flags and chapters in the tour, `SKILL.md`, `install-skill`. **M4b:** one-liners, flags and chapters on the map, and an evaluation set |
 | M5 | Hardening | Renames/moves (similarity matching), workspace detection, performance on monorepos, noise rules, tests on real AI-generated commits |
 
 ## 9. Future steps (beyond the Change Map)
 The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 - **"How does it behave now?"**: before/after flow or sequence diagrams for the changed entry points.
-- **Guided tour**: brought into scope as M3.5 (D14). Still to come: AI-written step text (M4), and steps that highlight their nodes on the map.
+- **Guided tour**: brought into scope as M3.5 (D14). Still to come: AI-written step text (M4, §5), and steps that highlight their nodes on the map.
 - **Risk overlay**: test coverage of changed nodes, public API changes, new cycles.
 - **More inputs**: commit ranges (PRs are supported since M1, D6), and uncommitted local changes ("what did you *just* do?" right after an agent session).
 - **More platforms**: macOS and Windows binaries (Bun cross-compiles; needs path handling, cache location and `git` detection per OS, plus Homebrew/winget/scoop packaging).
@@ -197,6 +286,7 @@ The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 | D13 | **Git-only fallback** when the GitHub API fails (rate limits, proxies). A commit needs a full SHA. A PR uses `refs/pull/N/head`, and the merge base comes from deepening a commits-only (`tree:0`) side clone against the default branch. The PR title isn't in git, so the head commit's subject stands in for it. | 2026-12-17 |
 | D14 | **Guided tour: deterministic order and text, AI on top.** Steps come from the changed symbols and files and are ordered by a depth-first walk that emits a step after its dependencies: calls first, then a file's top-level changes before its symbols, then imports. Cycles are cut where the walk meets them. Classes keep their own step, so a type comes before the code that uses it. The text is built from the graph (calls added or dropped, callers, the leading comment of the added code, the PR description). A true "why" needs the AI, so each step has an `ai` slot that M4 fills, and the viewer shows it when present. | 2026-12-18 |
 | D15 | **The tour is a second page of the same HTML file** (`#tour/N`), opened in a new tab. The report stays one self-contained file. One script picks the page by the URL hash, and the tour page never loads the map code. | 2026-12-18 |
+| D16 | **Skill mode only; no standalone AI mode.** wadid never calls a model: no API key, no AI SDK. The AI work (§5) is done by the host agent through `SKILL.md`. It writes `enrichment.json`, which `wadid render --enrich` validates and renders. Run alone, wadid gives the deterministic map and tour. Replaces the "standalone CLI with a Claude API call" mode in the original plan. | 2026-12-18 |
 
 ## 11. Open questions
 None right now.

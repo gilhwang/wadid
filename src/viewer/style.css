@@ -251,3 +251,46 @@ kbd { font: 600 12px ui-monospace, monospace; border: 1px solid rgb(255 255 255 
   #prev { left: 6px; }
   #next { right: 6px; }
 }
+
+/* ---------- AI insights (M4) ---------- */
+
+.track { position: relative; }
+.track .tick { position: absolute; top: 0; bottom: 0; width: 2px; background: rgb(255 255 255 / 0.55); }
+.chap { margin: 0 0 14px; padding: 8px 14px; border-radius: 10px; background: var(--panel); font-size: 14px; color: var(--muted); }
+.chap b { color: var(--ink); font-size: 15px; margin-left: 4px; }
+.chap.opens { border-left: 4px solid var(--acc); }
+.chap p { margin: 6px 0 2px; color: var(--ink); font-size: 15px; }
+.claims li { padding: 2px 6px; margin-left: -6px; border-radius: 6px; }
+[data-cites] { cursor: pointer; }
+.claims li:hover, .flag[data-cites]:hover { background: var(--panel); }
+.cites { white-space: nowrap; }
+.cites span { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 5px; background: var(--panel); border: 1px solid var(--line); font: 500 12px/18px ui-monospace, monospace; color: var(--muted); }
+.flags { margin: 16px 0; display: grid; gap: 8px; }
+.flags h3 { margin: 0 0 4px; }
+.flag { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); border-left-width: 4px; }
+.flag.warn { border-left-color: var(--mod); background: var(--mod-bg); }
+.flag.info { border-left-color: var(--un); }
+.flag b { margin-right: 4px; }
+.tests { margin: 12px 0; }
+.facts { margin: 12px 0; font-size: 15px; color: var(--muted); }
+.facts summary { cursor: pointer; font-weight: 600; }
+.facts ul { margin: 6px 0; }
+.ev { margin: 10px 0; padding: 4px 14px; border-left: 3px solid var(--line); color: var(--muted); }
+.ev p { margin: 4px 0; font-style: italic; }
+.ev cite { font-size: 13px; font-style: normal; }
+.guess { font-weight: 700; color: var(--mod); cursor: help; }
+.chapters li { margin: 6px 0; }
+.chapters .ci { color: var(--muted); font-size: 15px; }
+.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+.gloss dt { font-weight: 700; }
+.gloss dd { margin: 0; }
+.folded { display: grid; gap: 10px; }
+.fold { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.fold > summary { cursor: pointer; font-weight: 600; }
+.fold[open] > summary { margin-bottom: 10px; }
+.tdiff .hl { box-shadow: inset 4px 0 var(--acc); background-image: linear-gradient(color-mix(in srgb, var(--acc) 14%, transparent), color-mix(in srgb, var(--acc) 14%, transparent)); }
+@media (max-width: 640px) { .gloss { grid-template-columns: 1fr; } .gloss dd { margin-bottom: 6px; } }
+.intent { margin: 8px 0 4px; max-width: 980px; font-size: 15px; color: #dfe5f5; }
+.intent code { font: 500 13px ui-monospace, monospace; color: #fff; }
+.intent .aiflags { margin: 4px 0 0; padding-left: 0; list-style: none; font-size: 14px; }
+.aiflags li { margin: 4px 0; }

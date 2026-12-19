@@ -48,6 +48,32 @@ function isSelfOrDesc(id: string, anc: string) {
   return false;
 }
 
+// AI flags (M4, enrich.ts): the notes on each node, from its tour step or from cross-cutting flags.
+// A node shows ⚠ when it, or anything inside it, has a warning.
+interface FlagNote {
+  level: "info" | "warn";
+  text: string;
+  step?: number;
+}
+const flagNotes = new Map<string, FlagNote[]>();
+const warnUnder = new Set<string>();
+{
+  const note = (id: string, f: FlagNote) => {
+    if (!byId.has(id)) return;
+    const list = flagNotes.get(id) ?? [];
+    if (!list.some((x) => x.text === f.text)) list.push(f);
+    flagNotes.set(id, list);
+    if (f.level === "warn") for (let p: string | null = id; p; p = parentOf(p)) warnUnder.add(p);
+  };
+  graph.tour?.steps.forEach((s, i) => {
+    for (const f of s.ai?.flags ?? []) for (const id of s.nodes) note(id, { level: f.level, text: f.text, step: i + 1 });
+  });
+  for (const f of graph.ai?.flags ?? []) for (const id of f.nodes ?? []) note(id, { level: f.level, text: f.text });
+}
+const warnMark = (n: GraphNode) => (warnUnder.has(n.id) ? "⚠ " : "");
+// AI text: plain, with `code` spans.
+const inline = (s: string) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+
 // ---------- view state ----------
 
 const state = {
@@ -201,13 +227,13 @@ function leafFor(n: GraphNode): { label: string; w: number; h: number } {
   const s = vs(n.id)!;
   const changed = s.changedFiles > 0;
   const scale = Math.log2(1 + s.added + s.deleted); // size by churn, log scale
-  let title = n.label;
+  let title = `${warnMark(n)}${n.label}`;
   let sub = "";
   if (isDir(n)) {
-    title = `▸ ${n.label}`;
+    title = `▸ ${warnMark(n)}${n.label}`;
     sub = changed ? `${s.changedFiles}/${fmt(s.files)} files · ${churnText(n.id)}` : `${fmt(s.files)} files`;
   } else {
-    if (expandable(n)) title = `▸ ${n.label}`;
+    if (expandable(n)) title = `▸ ${warnMark(n)}${n.label}`;
     if (changed) sub = n.binary ? "binary" : churnText(n.id);
   }
   const textW = Math.max(textWidth(title, FONT, "600"), sub ? textWidth(sub, FONT, "600") : 0);
@@ -216,7 +242,7 @@ function leafFor(n: GraphNode): { label: string; w: number; h: number } {
   return { label: sub ? `${title}\n${sub}` : title, w: Math.ceil(Math.max(textW + 24, minW)), h: Math.ceil(minH) };
 }
 
-const boxHeader = (n: GraphNode) => `${n.label}   ${churnText(n.id)}`.trim();
+const boxHeader = (n: GraphNode) => `${warnMark(n)}${n.label}   ${churnText(n.id)}`.trim();
 
 // ---------- display tree ----------
 
@@ -799,7 +825,8 @@ cy.on("mouseover", "node", (evt) => {
     const where = n.kind === "symbol" && n.lines ? `<br><span class="tm">${esc(n.path)}:${n.lines[0]}–${n.lines[1]}</span>` : "";
     const ren = n.renamedFrom ? `<br><span class="tm">from ${esc(n.renamedFrom)}</span>` : "";
     const nb = !s.changedFiles && nbUnder.has(id) ? `<br><span class="tm">Linked to the change by a dependency</span>` : "";
-    const ai = n.ai?.summary ? `<div class="ai">${esc(n.ai.summary)}</div>` : "";
+    const warns = warnUnder.has(id) ? `<br><span class="tm">⚠ ${flagNotes.get(id)?.some((f) => f.level === "warn") ? "Flagged" : "Something inside is flagged"} for a closer look</span>` : "";
+    const ai = (n.ai?.summary ? `<div class="ai">${inline(n.ai.summary)}</div>` : "") + warns;
     const title = n.kind === "symbol" ? n.label : n.path || n.label;
     tip.innerHTML = `<b>${esc(title)}</b><span class="tm">${kindName(n)} · ${STATUS_LABEL[s.status]}</span>${lines}${count}${where}${ren}${nb}${ai}`;
   }
@@ -948,7 +975,15 @@ function renderPanel() {
     if (sel?.kind === "symbol" && sel.lines) h += `<p class="sm">Lines ${sel.lines[0]}–${sel.lines[1]}${sel.status === "deleted" ? " (before the change)" : ""}</p>`;
     if (sel?.renamedFrom) h += `<p class="sm">Renamed from <code>${esc(sel.renamedFrom)}</code></p>`;
     if (sel?.tags.length) h += `<div class="chips">${sel.tags.map((t) => `<span class="chip">${t}</span>`).join("")}</div>`;
-    if (sel?.ai?.summary) h += `<div class="ai"><small>AI summary</small>${esc(sel.ai.summary)}</div>`;
+    if (sel?.ai?.summary) h += `<div class="ai"><small>AI summary</small>${inline(sel.ai.summary)}</div>`;
+    const notes = sel ? [...flagNotes.entries()].filter(([nid]) => isSelfOrDesc(nid, sel.id)).flatMap(([, fs]) => fs) : (graph.ai?.flags ?? []).map((f) => ({ ...f, step: undefined }));
+    const uniq = [...new Map(notes.map((f) => [f.text, f])).values()].sort((a, b) => (a.level === b.level ? 0 : a.level === "warn" ? -1 : 1));
+    if (uniq.length) {
+      h += `<div class="ai"><small>AI flags</small><ul class="aiflags">${uniq
+        .slice(0, 6)
+        .map((f) => `<li>${f.level === "warn" ? "⚠" : "ℹ"} ${inline(f.text)}${f.step ? ` <a href="#tour/${f.step}" target="_blank" rel="noopener">step ${f.step}</a>` : ""}</li>`)
+        .join("")}</ul></div>`;
+    }
 
     const id = sel?.id ?? ROOT;
     if (!sel || expandable(sel)) {
@@ -1144,6 +1179,12 @@ function renderHeader() {
   const base = src.kind === "pr" ? "merge base" : "parent";
   document.getElementById("meta")!.innerHTML =
     `<span>head <code>${meta.commit.slice(0, 7)}</code> vs ${base} <code>${meta.parent.slice(0, 7)}</code></span>${author}`;
+  const intent = graph.ai?.intent;
+  if (intent) {
+    const el = document.getElementById("intent")!;
+    el.innerHTML = `${intent.guess ? "<b>Appears to:</b> " : ""}${inline(intent.text)}`;
+    el.hidden = false;
+  }
 
   const st = meta.stats;
   const counts = (["added", "modified", "renamed", "deleted"] as const).filter((k) => k !== "renamed" || st.byStatus.renamed > 0);

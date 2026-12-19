@@ -20,6 +20,7 @@ const BODY = `
     <a class="tourbtn" id="tourbtn" href="#tour" target="_blank" rel="noopener">Start Guided Tour</a>
   </div>
   <div class="meta" id="meta"></div>
+  <p class="intent" id="intent" hidden></p>
   <div class="figs" id="figs"></div>
 </header>
 <nav class="bar" aria-label="Map controls">

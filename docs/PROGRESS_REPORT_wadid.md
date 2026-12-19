@@ -14,14 +14,86 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 | M2: Dependency edges | ✅ Done (no worktrees, D9. C/C++ added, D10) |
 | M3: Function level | ✅ Done |
 | M3.5: Guided tour | ✅ Done (deterministic text, D14. AI text comes with M4) |
-| M4: AI skill | ⬜ Not started |
+| M4: AI skill | 🟡 M4a done; M4b partly (map flags and one-liners done; Chapters toggle and evaluation set left) |
 | M5: Hardening | ⬜ Not started |
 
-**Next up:** M4, the AI skill: `SKILL.md`, `wadid summary`, the enrichment schema and its validation, grouping, labels and surprise flags, the standalone API mode, and `install-skill`. M4 should also write each tour step's purpose and explanation (`tour.steps[].ai`).
+**Next up:** finish M4b:
+- the map's Chapters toggle;
+- thumbs up/down on AI text;
+- the evaluation set (factual accuracy, coverage, quiz).
+
+Also run the skill end to end from a fresh Claude Code session, and on a big change (the 107-step M2 commit) to test the parts and collapse at scale.
 
 ## Progress log
 
 Newest first. Times are local (EST).
+
+### 2026-12-18 23:10
+`viewer: drop the red "AI" badge from AI text`
+- Removed from the tour (titles, "What it does", overview, chapters, terms, recap, folded steps) and from the intent on the map. "Facts from the graph" still holds the deterministic text.
+- Re-rendered `docs/example/wadid-b050bbc.html`.
+
+### 2026-12-18 23:00
+`feat: M4 AI insights through the skill (summary, render --enrich, SKILL.md, tour and map)`
+- **`wadid summary <dir>`** (`src/summary.ts`): the input bundle, Markdown in tour order.
+  - Global context: the PR description or commit message, stats and areas, and the tour outline with step ids.
+  - Each step: its deterministic facts, calls outside the change with their signatures (read from the cached clone, resolved calls first), and outside tests that call it.
+  - Code lines are numbered `H<n>`/`B<n>`.
+  - Each step gets a token budget: signature lines first, then changed lines, then context, with cuts marked.
+  - Big changes come in parts of about 30k tokens (`--part N`). The 107-step M2 commit makes 2 parts.
+  - `--template` writes a skeleton with every step id.
+- **`wadid render --enrich enrichment.json`** (`src/enrich.ts`) checks the file, merges what passes into `graph.json` and prints a report of everything dropped.
+  - The file is bound to one commit and the tour hash; otherwise it is rejected.
+  - Unknown ids are dropped.
+  - Behavior claims and step flags must cite lines inside that step's excerpt, on the right side.
+  - Intent quotes must appear in the PR or commit text (or in the diff, for code comments), or the intent is shown as a guess.
+  - Chapters must list every step once, in tour order.
+  - Fields have length limits.
+  - Each run starts clean.
+- **Types:** `TourStepAi` (title, purpose, cited behavior, flags, tests, collapse), and `GraphAi` (intent with evidence, glossary, chapters, cross-cutting flags, recap) on the graph.
+- **Tour viewer:**
+  - AI title, purpose and "What it does" bullets, each with line chips. Hovering highlights the cited lines; clicking expands the code and scrolls to them.
+  - ⚠ and ℹ flag cards, and a tests line. The template facts move under "Facts from the graph".
+  - Each page shows a chapter header (with the intro on the chapter's first page), and the progress bar marks chapter boundaries.
+  - Consecutive `collapse` steps in one chapter share a page of folded steps. Deep links into them still work.
+  - The overview shows the intent with quoted evidence (or "Appears to:"), the chapters and a glossary.
+  - The recap shows the AI recap and the cross-cutting flags.
+  - All AI text carries an **AI** badge naming the agent.
+- **Map:**
+  - ⚠ on flagged nodes and every folder above them, and a flag line in the tooltip.
+  - An "AI flags" list in the side panel, linking to tour steps.
+  - The intent under the title. One-liners now render `code` spans.
+- **`SKILL.md`** (`src/skill/`, embedded in the binary) and **`wadid install-skill [--dir]`**. The skill covers the run steps, insights rather than an inventory, the schema, the rules wadid enforces, render-and-fix, and working in parts.
+- **End to end on pytorch #180455,** playing the agent: 11 of 11 steps, 21 cited claims (0 dropped), 6 flags, 5 chapters and 7 node summaries.
+  - The real insights the graph couldn't give: the Inductor decomposition skips the new oneDNN kernel under `torch.compile`; a catch-all hides oneDNN failures as a slowdown; x86 always takes the plain loop.
+  - `docs/example/wadid-b050bbc.html` is re-rendered with it, and the enrichment is saved next to it.
+- Shared test fixture (`test/fixture.ts`) and 9 new tests (`test/enrich.test.ts`). 48 pass, typecheck clean, the binary builds.
+- Checked in headless Chromium: page walk, hover and click highlighting, folded deep link `#tour/9`, recap, map ⚠ and panel; no page errors.
+- PLAN §5 is updated to match: no `--tour` flag, `--template`, `install-skill --dir`, and the slice status.
+
+### 2026-12-18 22:48
+`plan: M4 design for AI insights, skill mode only (D16)`
+- PLAN §5 is rewritten as the M4 design. The goal is insights, not an inventory: what behavior changed, how the steps fit together, and what deserves a closer look.
+  - **Outputs:** behavior change, connections, intent with evidence, review flags, surprises, chapters, collapsed mechanical steps, test mapping, glossary, node one-liners and the recap.
+- **D16: skill mode only.** wadid never calls a model (no API key, no AI SDK). The host agent does the work through `SKILL.md`. Running `wadid` alone gives the deterministic map and tour. This replaces the standalone CLI and Claude API mode.
+- **Flow:**
+  1. `analyze`.
+  2. `summary --tour` gives the input bundle, in parts with a token budget, with line-numbered excerpts.
+  3. Pass 1 explains the steps in tour order, each seeing the summaries of earlier steps.
+  4. Pass 2 writes the overall intent, chapters, flags, glossary and recap.
+  5. The agent writes `enrichment.json`.
+  6. `render --enrich` validates and renders it.
+- **Grounding rules:**
+  - The file is bound to one commit and tour hash, and unknown ids are dropped.
+  - Behavior statements and flags must cite lines inside their step's excerpt.
+  - Intent without evidence shows as a guess.
+  - Chapters must keep the deterministic order.
+  - Fields have length limits, and a report lists everything dropped.
+- **Viewer:**
+  - The tour gets AI text, citation highlights, flags, chapters and collapsed steps. "Facts from the graph" stays visible, and AI text is labelled.
+  - The map gets one-liners, ⚠ badges and a Chapters toggle.
+- **Slices:** M4a covers tour insights and the skill. M4b covers the map and an evaluation set (factual accuracy, coverage, and an understanding quiz).
+- Other places in the plan were updated to match: §3, the §4 diagram, the §6 technology table, the M4 milestone row and future steps.
 
 ### 2026-12-18 22:33
 `viewer: tour Previous/Next as fixed round arrow buttons at the side edges`

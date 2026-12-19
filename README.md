@@ -27,6 +27,8 @@ wadid owner/repo#<pr>
 
 wadid analyze <input> -o out/    # just write out/graph.json
 wadid render out/                # graph.json -> self-contained HTML
+wadid summary out/               # the bundle an AI agent reads (see "AI insights" below)
+wadid render out/ --enrich out/enrichment.json   # add the agent's checked insights
 ```
 
 The output is one self-contained HTML file (works offline, easy to attach) plus `graph.json`.
@@ -63,6 +65,46 @@ several steps in the same spot.
   it, and the code's own leading comment), then the code.
 - An overview opens the tour, quoting the PR description or commit body, and a recap closes it.
 - The text is built from the graph alone, without AI. The tour is stored in `graph.json` as `tour`.
+
+### AI insights, through your agent
+
+wadid never calls a model and needs no API key. The AI layer comes from the coding agent you
+already use. Install the skill once:
+
+```bash
+wadid install-skill          # writes ~/.claude/skills/wadid/SKILL.md
+```
+
+Then ask Claude Code "what did you do in <commit or PR link>?" or run `/wadid <link>`. The agent:
+
+1. runs `wadid analyze`;
+2. reads `wadid summary`, an input bundle in tour order with line-numbered code;
+3. writes `enrichment.json`;
+4. runs `wadid render --enrich enrichment.json`.
+
+The report then adds:
+
+- **In the tour:**
+  - what each step's behavior now is, with the cited code lines highlighted on hover;
+  - "worth a closer look" flags;
+  - the reason for the change, quoting the PR or commit;
+  - chapters, a glossary, and mechanical steps folded together;
+  - a recap.
+- **On the map:**
+  - one-line summaries;
+  - ⚠ on flagged code and its folders;
+  - the intent under the title.
+
+wadid checks the file before it renders anything:
+
+- Every behavior claim and flag must cite lines inside its own step's code.
+- Intent quotes must appear in the PR or commit text, or the intent shows as a guess.
+- Chapters must keep the tour order.
+- The file must match this exact commit and tour.
+
+Anything that fails is dropped and listed. The deterministic facts stay one click away, under "Facts from the
+graph". Example: [docs/example/wadid-b050bbc.html](docs/example/wadid-b050bbc.html), made
+from [its enrichment](docs/example/wadid-b050bbc.enrichment.json).
 
 Languages with edges and functions: TypeScript/JavaScript, Python, Go and C/C++. Other files still
 show up at file level.

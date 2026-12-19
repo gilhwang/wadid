@@ -2,23 +2,35 @@
 // wadid: "What did you do??" Turn a GitHub commit or PR into an interactive change map.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import pkg from "../package.json";
 import { analyzeDeps } from "./deps.ts";
-import { diffFiles, ensureCache, fetchCommits, listBlobs, listFiles, resolveTarget } from "./git.ts";
+import { applyEnrichment, EnrichmentError, type Enrichment } from "./enrich.ts";
+import { cacheDir, diffFiles, ensureCache, fetchCommits, listBlobs, listFiles, readBlobs, resolveTarget } from "./git.ts";
+import skillMd from "./skill/SKILL.md" with { type: "text" };
+import { buildSummary, contextNodes, DEFAULT_BUDGET, DEFAULT_PART_BUDGET, enrichmentTemplate } from "./summary.ts";
 import { buildGraph } from "./graph.ts";
 import { renderHtml } from "./render.ts";
 import { buildTour } from "./tour.ts";
 import { parseTarget } from "./resolve.ts";
-import type { Graph } from "./types.ts";
+import type { Graph, GraphNode } from "./types.ts";
 
 const HELP = `wadid ${pkg.version}: what did you do?? A visual map of a commit or PR.
 
 Usage:
   wadid <input> [-o dir] [--no-open]   analyze, render and open in the browser
   wadid analyze <input> [-o dir]       write graph.json
-  wadid render <dir|graph.json> [-o file.html]
-                                       write the self-contained HTML viewer
+  wadid render <dir|graph.json> [-o file.html] [--enrich enrichment.json]
+                                       write the self-contained HTML viewer; with
+                                       --enrich, check the AI insights and add them
+  wadid summary <dir|graph.json> [--part N] [--budget N] [--json | --template]
+                                       the input bundle an AI agent reads (PLAN §5.4)
+  wadid install-skill [--dir path]     install SKILL.md for Claude Code
+                                       (default: ~/.claude/skills/wadid/)
+
+AI insights come from the agent you work in, through the skill: wadid never calls a
+model itself.
 
 Input:
   https://github.com/owner/repo/commit/<sha>    owner/repo@<sha>
@@ -39,10 +51,26 @@ interface Args {
   out?: string;
   open: boolean;
   deps: boolean;
+  enrich?: string;
+  part?: number;
+  budget?: number;
+  json: boolean;
+  template: boolean;
+  dir?: string;
 }
 
 function parseArgs(argv: string[]): Args {
-  const args: Args = { positional: [], open: true, deps: true };
+  const args: Args = { positional: [], open: true, deps: true, json: false, template: false };
+  const value = (i: number, a: string) => {
+    const v = argv[i];
+    if (!v) fail(`${a} needs a value`);
+    return v;
+  };
+  const number = (i: number, a: string) => {
+    const n = Number(value(i, a));
+    if (!Number.isInteger(n) || n < 1) fail(`${a} needs a positive whole number`);
+    return n;
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === "-h" || a === "--help") {
@@ -58,6 +86,18 @@ function parseArgs(argv: string[]): Args {
       args.open = false;
     } else if (a === "--no-deps") {
       args.deps = false;
+    } else if (a === "--enrich") {
+      args.enrich = value(++i, a);
+    } else if (a === "--part") {
+      args.part = number(++i, a);
+    } else if (a === "--budget") {
+      args.budget = number(++i, a);
+    } else if (a === "--json") {
+      args.json = true;
+    } else if (a === "--template") {
+      args.template = true;
+    } else if (a === "--dir") {
+      args.dir = value(++i, a);
     } else if (a.startsWith("-")) {
       fail(`Unknown option: ${a}\n\n${HELP}`);
     } else {
@@ -112,6 +152,38 @@ async function analyze(input: string, opts: { deps: boolean }): Promise<Graph> {
   });
   graph.tour = buildTour(graph);
   return graph;
+}
+
+function graphPath(arg: string): string {
+  const src = resolve(arg);
+  const file = existsSync(src) && statSync(src).isDirectory() ? join(src, "graph.json") : src;
+  if (!existsSync(file)) fail(`No graph.json at ${file}`);
+  return file;
+}
+
+// Older graph.json files lack a tour: build it here, as render does.
+function loadGraph(file: string): Graph {
+  const g: Graph = JSON.parse(readFileSync(file, "utf8"));
+  if (!g.tour) g.tour = buildTour(g);
+  return g;
+}
+
+// First lines of definitions outside the change, read from the cached clone, for the summary's
+// context. Best effort: no cache, no signatures.
+async function signatures(g: Graph): Promise<(n: GraphNode) => string | undefined> {
+  const [owner, repo] = g.meta.repo.split("/") as [string, string];
+  const dir = cacheDir(owner, repo);
+  const nodes = contextNodes(g);
+  if (!existsSync(join(dir, "HEAD")) || !nodes.length) return () => undefined;
+  const sha = (n: GraphNode) => (n.status === "deleted" ? g.meta.parent : g.meta.commit);
+  const texts = await readBlobs(dir, [...new Set(nodes.map((n) => `${sha(n)}:${n.path}`))]).catch(() => new Map<string, string | null>());
+  return (n) => {
+    const text = texts.get(`${sha(n)}:${n.path}`);
+    if (!text || !n.lines) return undefined;
+    const lines = text.split("\n").slice(n.lines[0] - 1, n.lines[0] + 1).map((l) => l.trim()).filter(Boolean);
+    const sig = lines[0]?.endsWith(",") || lines[0]?.endsWith("(") ? lines.join(" ") : lines[0];
+    return sig ? (sig.length > 160 ? `${sig.slice(0, 159)}…` : sig) : undefined;
+  };
 }
 
 function defaultOutDir(g: Graph): string {
@@ -170,12 +242,69 @@ async function main() {
   if (cmd === "render") {
     const args = parseArgs(argv.slice(1));
     if (args.positional.length !== 1) fail("render needs a directory or graph.json\n\n" + HELP);
-    const src = resolve(args.positional[0]!);
-    const graphFile = existsSync(src) && statSync(src).isDirectory() ? join(src, "graph.json") : src;
-    if (!existsSync(graphFile)) fail(`No graph.json at ${graphFile}`);
-    const g: Graph = JSON.parse(readFileSync(graphFile, "utf8"));
+    const graphFile = graphPath(args.positional[0]!);
+    let g = loadGraph(graphFile);
+    if (args.enrich) {
+      const file = resolve(args.enrich);
+      if (!existsSync(file)) fail(`No enrichment file at ${file}`);
+      let e: Enrichment;
+      try {
+        e = JSON.parse(readFileSync(file, "utf8"));
+      } catch (err) {
+        fail(`${file} is not valid JSON: ${(err as Error).message}`);
+      }
+      try {
+        const r = applyEnrichment(g, e);
+        g = r.graph;
+        const st = r.stats;
+        log(
+          `Enrichment: ${st.enrichedSteps} of ${st.steps - 2} steps, ${st.claims} behavior claims (${st.droppedClaims} dropped), ` +
+            `${st.flags} flags, ${st.chapters} chapters, ${st.nodes} node summaries${g.ai?.intent ? `, intent${g.ai.intent.guess ? " (shown as a guess)" : ""}` : ""}`,
+        );
+        if (r.report.length) {
+          console.error(`Dropped or changed (${r.report.length}):`);
+          for (const line of r.report) console.error(`  - ${line}`);
+        }
+      } catch (err) {
+        if (err instanceof EnrichmentError) fail(`enrichment rejected: ${err.message}`);
+        throw err;
+      }
+      // Keep the insights with the graph, so a later render without --enrich still has them.
+      writeFileSync(graphFile, JSON.stringify(g));
+    }
     const file = args.out ? resolve(args.out) : join(resolve(graphFile, ".."), htmlName(g));
     console.log(writeHtml(g, file));
+    return;
+  }
+
+  if (cmd === "summary") {
+    const args = parseArgs(argv.slice(1));
+    if (args.positional.length !== 1) fail("summary needs a directory or graph.json\n\n" + HELP);
+    const g = loadGraph(graphPath(args.positional[0]!));
+    if (args.template) {
+      console.log(JSON.stringify(enrichmentTemplate(g), null, 2));
+      return;
+    }
+    const signature = await signatures(g);
+    const s = buildSummary(g, { budget: args.budget ?? DEFAULT_BUDGET, partBudget: DEFAULT_PART_BUDGET, signature });
+    if (args.json) {
+      console.log(JSON.stringify({ for: s.for, parts: s.parts.length, tour: g.tour, meta: g.meta }, null, 2));
+      return;
+    }
+    const part = args.part ?? 1;
+    if (part > s.parts.length) fail(`there are only ${s.parts.length} part(s)`);
+    process.stdout.write(s.parts[part - 1]!);
+    return;
+  }
+
+  if (cmd === "install-skill") {
+    const args = parseArgs(argv.slice(1));
+    const dir = resolve(args.dir ?? join(homedir(), ".claude", "skills", "wadid"));
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "SKILL.md");
+    writeFileSync(file, skillMd);
+    console.log(file);
+    log("Installed. In Claude Code, ask \"what did you do in <commit or PR link>?\" or run /wadid <link>.");
     return;
   }
 

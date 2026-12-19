@@ -1,0 +1,147 @@
+{
+  "version": 1,
+  "for": { "commit": "b050bbcf4832ed79b54fe19dfd2234b639dd84df", "tour": "b90eb90bd60d" },
+  "by": "Claude Code (claude-opus-5-5)",
+  "intent": {
+    "text": "Give `_int_mm` a variant that returns float32 or bfloat16 directly, so that INT8 matmul on AArch64 CPUs can run through oneDNN (MKLDNN) instead of PyTorch's slow generic loop. TorchAO's INT8 quantized linear layers are the intended user.",
+    "evidence": [
+      { "source": "pr", "quote": "Currently Torchao's INT8DynamicActivationInt8Weight(layout=plain) internally uses torch op _int_mm, which hits aten native fallback for AARCH64 case, and does not leverage MKLDNN." },
+      { "source": "pr", "quote": "By enabling this op variant , we will be able to leverage Accelerated INT8 matmul performance using MKLDNN." }
+    ]
+  },
+  "glossary": [
+    { "term": "MKLDNN / oneDNN", "text": "Intel's open-source library of fast deep-learning kernels (renamed oneDNN). PyTorch reaches it through the `ideep` wrapper; it also has AArch64 kernels." },
+    { "term": "AArch64", "text": "64-bit Arm CPUs, such as AWS Graviton, where the PR's benchmarks ran." },
+    { "term": "`_int_mm`", "text": "PyTorch's private op for int8 × int8 matrix multiply with an int32 result; quantization libraries such as TorchAO build on it." },
+    { "term": "Overload", "text": "A named variant of an op, like `_int_mm.dtype`. Each has its own schema in `native_functions.yaml` and its own kernels." },
+    { "term": "`out` variant", "text": "An overload that writes into a tensor the caller passes, instead of allocating the result." },
+    { "term": "Meta function", "text": "Computes only an op's output shape and dtype, without data. `torch.compile` and fake tensors use it to trace programs." },
+    { "term": "Decomposition", "text": "A rewrite of an op into other ops, which a compiler such as Inductor uses instead of the op's own kernel." }
+  ],
+  "chapters": [
+    { "title": "Declaring the new op", "intro": "Two new overloads of `_int_mm` take an `out_dtype` and return float32 or bfloat16 instead of int32.", "steps": ["file:aten/src/ATen/native/native_functions.yaml"] },
+    { "title": "The oneDNN kernel", "intro": "A thin wrapper runs one oneDNN int8 matmul whose output is already float32 or bfloat16.", "steps": ["sym:aten/src/ATen/native/mkldnn/Matmul.cpp#at::native::_mkldnn_matmul_i8i8_dtype_with_primitive", "sym:aten/src/ATen/native/mkldnn/Matmul.h#at::native::mkldnn_matmul_i8i8_dtype"] },
+    { "title": "The CPU implementation", "intro": "The CPU kernels check their inputs, try oneDNN on AArch64, and otherwise fall back to a plain loop.", "steps": ["sym:aten/src/ATen/native/LinearAlgebra.cpp#at::native::_int_mm_dtype_out_cpu", "sym:aten/src/ATen/native/LinearAlgebra.cpp#at::native::_int_mm_dtype_cpu"] },
+    { "title": "Making it work under torch.compile", "intro": "A decomposition for Inductor and meta functions, so compiled and traced programs can use the new overloads.", "steps": ["sym:torch/_inductor/decomposition.py#decompose_int_mm_dtype", "sym:torch/_meta_registrations.py#common_meta_int_mm", "sym:torch/_meta_registrations.py#meta__int_mm", "sym:torch/_meta_registrations.py#meta__int_mm_dtype"] },
+    { "title": "Tests", "steps": ["file:test/expect/HasDecompTest.test_has_decomposition.expect", "file:test/test_linalg.py"] }
+  ],
+  "steps": {
+    "file:aten/src/ATen/native/native_functions.yaml": {
+      "title": "Declare `_int_mm.dtype` and its `out` variant",
+      "purpose": "This is the op's public contract: everything after this step implements these two schemas. Only a CPU kernel is registered, so CUDA, MPS and XPU tensors have no kernel for the new overloads.",
+      "behavior": [
+        { "text": "Adds `torch._int_mm(a, b, out_dtype=…)`, which returns a new tensor of the given dtype; its CPU kernel is `_int_mm_dtype_cpu` (step 6).", "cites": [{ "path": "aten/src/ATen/native/native_functions.yaml", "side": "head", "lines": [4182, 4184] }] },
+        { "text": "Adds the `out=` form, which writes into a tensor the caller passes; its CPU kernel is `_int_mm_dtype_out_cpu` (step 5).", "cites": [{ "path": "aten/src/ATen/native/native_functions.yaml", "side": "head", "lines": [4186, 4188] }] }
+      ]
+    },
+    "sym:aten/src/ATen/native/mkldnn/Matmul.cpp#at::native::_mkldnn_matmul_i8i8_dtype_with_primitive": {
+      "title": "Run one oneDNN int8 matmul that writes float32 or bfloat16",
+      "purpose": "The core of the speed-up. It wraps the input tensors' memory without copying and asks oneDNN for its best int8 kernel. Step 4 calls it for each supported output type.",
+      "behavior": [
+        { "text": "Treats the left matrix as signed or unsigned int8 according to its dtype, and the weights as signed int8.", "cites": [{ "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [686, 698] }] },
+        { "text": "Lets oneDNN pick the memory layouts (`format_tag::any`), then copies the inputs into those layouts when they differ from the tensors' own.", "cites": [{ "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [709, 726] }] },
+        { "text": "Writes the result straight into the output tensor, so no int32 intermediate or separate cast is needed.", "cites": [{ "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [700, 704] }, { "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [729, 734] }] }
+      ],
+      "flags": [
+        { "level": "info", "text": "Every call builds a new primitive and may copy the weights into oneDNN's layout. For a quantized linear layer the weights never change, so caching that copy could help at small batch sizes, where the PR's own benchmark shows no gain (M = 1).", "cites": [{ "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [713, 726] }] }
+      ]
+    },
+    "sym:aten/src/ATen/native/mkldnn/Matmul.h#at::native::mkldnn_matmul_i8i8_dtype": {
+      "title": "Pick the kernel for the output type",
+      "purpose": "The entry point the CPU kernel (step 5) calls. It is defined twice, and the build includes one or the other: the real version when PyTorch is built with MKLDNN, and a stub that fails otherwise.",
+      "behavior": [
+        { "text": "Runs the step 3 kernel for a float32 or bfloat16 result, and raises an error for any other output type.", "cites": [{ "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [742, 752] }] },
+        { "text": "Without MKLDNN in the build, it fails an internal assertion. Step 5 catches that and falls back.", "cites": [{ "path": "aten/src/ATen/native/mkldnn/Matmul.cpp", "side": "head", "lines": [89, 94] }] }
+      ]
+    },
+    "sym:aten/src/ATen/native/LinearAlgebra.cpp#at::native::_int_mm_dtype_out_cpu": {
+      "title": "The CPU kernel: check inputs, try oneDNN on AArch64, else loop",
+      "purpose": "The real implementation behind both new overloads. Everything outside AArch64 with MKLDNN, x86 included, takes the plain loop.",
+      "behavior": [
+        { "text": "Requires 2-D inputs with matching inner sizes, int8 or uint8 on the left, int8 on the right, and a contiguous float32 or bfloat16 result of the right shape.", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3848, 3859] }] },
+        { "text": "An empty result, or an inner size of 0, returns zeros right away.", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3861, 3863] }] },
+        { "text": "On AArch64 with MKLDNN enabled, it calls the oneDNN kernel (step 4). If that throws, it warns and falls back.", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3867, 3876] }] },
+        { "text": "The fallback multiplies element by element with an int32 accumulator, in parallel over output cells, and casts each cell to the output type.", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3895, 3920] }] }
+      ],
+      "flags": [
+        { "level": "warn", "text": "Any exception from oneDNN turns into a warning and a much slower loop. A real bug in the oneDNN path would show up only as a slowdown, and `TORCH_WARN` fires on every call.", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3869, 3874] }] },
+        { "level": "info", "text": "On x86 the new overloads always use the plain loop. The existing `_int_mm` there reaches an optimized kernel, so `_int_mm(a, b, out_dtype=…)` is slower than `_int_mm(a, b).to(dtype)` on x86.", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3867, 3867] }, { "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3878, 3879] }] }
+      ],
+      "tests": "`test__int_mm_dtype_cpu` (step 12) checks both overloads against a float matmul, including empty and non-contiguous inputs. On x86 CI it runs only the fallback loop."
+    },
+    "sym:aten/src/ATen/native/LinearAlgebra.cpp#at::native::_int_mm_dtype_cpu": {
+      "title": "Allocate the result, then run the `out` kernel",
+      "purpose": "The kernel for `_int_mm.dtype`: a thin wrapper over step 5.",
+      "behavior": [
+        { "text": "Rejects any `out_dtype` other than float32 or bfloat16, allocates an M×N result of that type, and passes it to `_int_mm_dtype_out_cpu` (step 5).", "cites": [{ "path": "aten/src/ATen/native/LinearAlgebra.cpp", "side": "head", "lines": [3930, 3937] }] }
+      ]
+    },
+    "sym:torch/_inductor/decomposition.py#decompose_int_mm_dtype": {
+      "title": "Under torch.compile, rewrite `_int_mm.dtype` as `_int_mm` plus a cast",
+      "purpose": "Lets Inductor compile programs that call the new overload, by turning it into ops Inductor already knows.",
+      "behavior": [
+        { "text": "Checks that the output type is float32 or bfloat16, then returns `torch._int_mm(a, b).to(out_dtype)`, an int32 matmul followed by a cast.", "cites": [{ "path": "torch/_inductor/decomposition.py", "side": "head", "lines": [1574, 1582] }] }
+      ],
+      "flags": [
+        { "level": "warn", "text": "Compiled code never reaches the new oneDNN kernel, because Inductor replaces the op with the old int32 path. TorchAO models running under `torch.compile` on AArch64 would not see the PR's speed-up.", "cites": [{ "path": "torch/_inductor/decomposition.py", "side": "head", "lines": [1581, 1582] }] }
+      ]
+    },
+    "sym:torch/_meta_registrations.py#common_meta_int_mm": {
+      "title": "Share `_int_mm`'s shape checks",
+      "purpose": "A refactor: the input checks of `meta__int_mm` move into a helper, so the new meta function (step 10) can reuse them.",
+      "behavior": [
+        { "text": "No behavior change: the same 2-D and shape checks, now in a function of their own.", "cites": [{ "path": "torch/_meta_registrations.py", "side": "head", "lines": [4247, 4250] }] }
+      ],
+      "collapse": true
+    },
+    "sym:torch/_meta_registrations.py#meta__int_mm": {
+      "title": "Narrow `_int_mm`'s meta function to its old overloads",
+      "purpose": "Now that `_int_mm` has more overloads, registering the whole op would also claim `.dtype` and `.dtype_out`, which return a different type.",
+      "behavior": [
+        { "text": "Registers for `_int_mm.default` and `_int_mm.out` only, instead of every overload of `_int_mm`.", "cites": [{ "path": "torch/_meta_registrations.py", "side": "base", "lines": [4247, 4247] }, { "path": "torch/_meta_registrations.py", "side": "head", "lines": [4267, 4267] }] },
+        { "text": "Runs its checks through `common_meta_int_mm` (step 8), and still returns an int32 result.", "cites": [{ "path": "torch/_meta_registrations.py", "side": "head", "lines": [4270, 4271] }] }
+      ],
+      "collapse": true
+    },
+    "sym:torch/_meta_registrations.py#meta__int_mm_dtype": {
+      "title": "Tell tracers the shape and type of `_int_mm.dtype`'s result",
+      "purpose": "Without this, fake-tensor tracing and `torch.compile` couldn't work out the new op's output.",
+      "behavior": [
+        { "text": "Applies the shared input checks, then requires float32 or bfloat16, and describes an M×N result of that type.", "cites": [{ "path": "torch/_meta_registrations.py", "side": "head", "lines": [4277, 4284] }] },
+        { "text": "Covers the `out` form too, and requires `out` to have exactly the requested type.", "cites": [{ "path": "torch/_meta_registrations.py", "side": "head", "lines": [4274, 4275] }] }
+      ]
+    },
+    "file:test/expect/HasDecompTest.test_has_decomposition.expect": {
+      "title": "Record the two new overloads in the op inventory",
+      "purpose": "A bookkeeping list that every new op must update. It doesn't test the new behavior.",
+      "behavior": [
+        { "text": "Adds `_int_mm.dtype` and `_int_mm.dtype_out` to the expected list.", "cites": [{ "path": "test/expect/HasDecompTest.test_has_decomposition.expect", "side": "head", "lines": [414, 415] }] }
+      ],
+      "collapse": true
+    },
+    "file:test/test_linalg.py": {
+      "title": "Test both overloads against a float matmul",
+      "purpose": "The correctness test from the PR description: it runs about 1,700 combinations of shape, layout and dtype on CPU.",
+      "behavior": [
+        { "text": "Covers int8 and uint8 inputs, float32 and bfloat16 outputs, transposed and non-contiguous inputs, and empty shapes (m = 0 or k = 0).", "cites": [{ "path": "test/test_linalg.py", "side": "head", "lines": [7238, 7247] }] },
+        { "text": "Compares the new op, and its `out=` form, with `torch.mm` on the same values converted to float.", "cites": [{ "path": "test/test_linalg.py", "side": "head", "lines": [7277, 7286] }] }
+      ],
+      "flags": [
+        { "level": "info", "text": "Nothing checks which path ran. On x86 runners this tests only the fallback loop, and a oneDNN failure on AArch64 would still pass through the fallback (step 5).", "cites": [{ "path": "test/test_linalg.py", "side": "head", "lines": [7277, 7280] }] }
+      ]
+    }
+  },
+  "nodes": {
+    "file:aten/src/ATen/native/native_functions.yaml": { "summary": "Declares `_int_mm.dtype` and `_int_mm.dtype_out`, with CPU kernels only." },
+    "file:aten/src/ATen/native/mkldnn/Matmul.cpp": { "summary": "A oneDNN int8 matmul that writes float32 or bfloat16, plus a stub for builds without MKLDNN." },
+    "file:aten/src/ATen/native/mkldnn/Matmul.h": { "summary": "Declares `mkldnn_matmul_i8i8_dtype`." },
+    "file:aten/src/ATen/native/LinearAlgebra.cpp": { "summary": "The new CPU kernels: oneDNN on AArch64, a plain loop everywhere else." },
+    "file:torch/_inductor/decomposition.py": { "summary": "Inductor rewrites `_int_mm.dtype` as `_int_mm` plus a cast, which skips the oneDNN kernel." },
+    "file:torch/_meta_registrations.py": { "summary": "Meta functions for the new overloads; `_int_mm`'s own is narrowed to its old overloads." },
+    "file:test/test_linalg.py": { "summary": "`test__int_mm_dtype_cpu` checks both overloads against a float matmul." }
+  },
+  "flags": [
+    { "level": "warn", "text": "The speed-up applies only in eager mode on AArch64 builds with MKLDNN. Under `torch.compile` the op is rewritten to the old int32 path (step 7). On x86 it takes a plain loop (step 5).", "nodes": ["sym:torch/_inductor/decomposition.py#decompose_int_mm_dtype", "sym:aten/src/ATen/native/LinearAlgebra.cpp#at::native::_int_mm_dtype_out_cpu"] }
+  ],
+  "recap": "The PR adds `torch._int_mm(a, b, out_dtype=float32 | bfloat16)`: an int8 matmul whose result comes out as floating point. On AArch64 CPUs built with MKLDNN it runs one oneDNN kernel (steps 3–5), which the PR measures as up to 25× faster for TorchAO's int8 linear layers at M = 128.\n\nElsewhere it falls back to a correct but slow loop. Under `torch.compile`, Inductor rewrites it to the existing int32 `_int_mm` plus a cast (step 7), so compiled models don't get the speed-up yet. Meta functions (steps 8–10) let the op be traced, and one parametrized test (step 12) checks the results, but not which path produced them. TorchAO starts using the op in a follow-up PR."
+}
