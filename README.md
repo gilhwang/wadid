@@ -1,7 +1,9 @@
 # wadid: "What did you do??"
 
 AI agents write huge diffs. wadid turns a GitHub commit or PR into an interactive map of
-**where the change touched the codebase**, so you can see its shape before you read any code.
+**where the change touched the codebase**, so you can see its shape before you read any code, and a
+guided tour that walks you through it. It is a tool for **learning what a change does**, not for
+reviewing it.
 
 **Docs and example reports: https://gilhwang.github.io/wadid/** (every HTML page in [docs/](docs/),
 served by GitHub Pages)
@@ -65,6 +67,9 @@ several steps in the same spot.
   it, and the code's own leading comment), then the code.
 - An overview opens the tour, quoting the PR description or commit body, and a recap closes it.
 - The text is built from the graph alone, without AI. The tour is stored in `graph.json` as `tour`.
+- **Show on map** on each step opens the map (in its own tab, reused from step to step) with that
+  step's code revealed, marked and selected, along with its neighbors. A note in the side panel links
+  back to the step.
 
 ### AI insights, through your agent
 
@@ -86,18 +91,18 @@ The report then adds:
 
 - **In the tour:**
   - what each step's behavior now is, with the cited code lines highlighted on hover;
-  - "worth a closer look" flags;
+  - "worth knowing" notes: behavior that is easy to miss when reading the code;
   - the reason for the change, quoting the PR or commit;
   - chapters, a glossary, and mechanical steps folded together;
   - a recap.
 - **On the map:**
-  - one-line summaries;
-  - ⚠ on flagged code and its folders;
+  - one-line summaries of what changed, and of the unchanged code the change builds on;
+  - ⚠ on code with a surprising "worth knowing" note, and on its folders;
   - the intent under the title.
 
 wadid checks the file before it renders anything:
 
-- Every behavior claim and flag must cite lines inside its own step's code.
+- Every behavior claim and step note must cite lines inside its own step's code.
 - Intent quotes must appear in the PR or commit text, or the intent shows as a guess.
 - Chapters must keep the tour order.
 - The file must match this exact commit and tour.

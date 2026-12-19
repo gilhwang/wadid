@@ -10,6 +10,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import type { ElkExtendedEdge, ElkNode } from "elkjs/lib/elk-api";
 import { unpackGraph, type PackedGraph } from "../pack.ts";
 import type { EdgeStatus, GraphEdge, GraphNode, Hunk, Status, Tag } from "../types.ts";
+import { openPage, tabName } from "./link.ts";
 
 const graph = unpackGraph(JSON.parse(document.getElementById("wadid-graph")!.textContent!) as PackedGraph);
 const elk = new ELK();
@@ -48,8 +49,9 @@ function isSelfOrDesc(id: string, anc: string) {
   return false;
 }
 
-// AI flags (M4, enrich.ts): the notes on each node, from its tour step or from cross-cutting flags.
-// A node shows ⚠ when it, or anything inside it, has a warning.
+// AI notes (M4, enrich.ts; "flags" in enrichment.json): things worth knowing about a node, from
+// its tour step or from the notes across the change. They explain behavior, they don't judge it
+// (D17). A node shows ⚠ when it, or anything inside it, has a surprising ("warn") one.
 interface FlagNote {
   level: "info" | "warn";
   text: string;
@@ -83,6 +85,8 @@ const state = {
   showDeps: true,
   hiddenTags: new Set<Tag>(["generated", "vendor"]),
   focus: new Set<string>(), // nodes whose own neighbors were revealed by clicking them
+  tourStep: null as number | null, // the tour step shown with "Show on map" (#map/N)
+  stepNodes: new Set<string>(), // its nodes, marked on the map
   pinned: new Set<string>(), // nodes revealed from the side panel, shown even if unchanged
   selected: null as string | null,
   selEdge: null as string | null, // a drawn (aggregated) edge
@@ -539,6 +543,7 @@ function buildStyle(): cytoscape.StylesheetJson {
     },
     { selector: "node.more.hover", style: { "border-color": css("--ink") } },
     { selector: "node:selected", style: { "border-width": 2.8, "border-color": css("--acc"), "border-style": "solid" } },
+    { selector: "node.onstep", style: { "border-width": 3.2, "border-color": css("--acc"), "border-style": "solid" } },
     { selector: "node.flash", style: { "border-width": 4, "border-color": css("--acc") } },
     {
       selector: "edge",
@@ -587,6 +592,7 @@ function classesFor(it: Item, mix: string | null) {
     it.d.n && expandable(it.d.n) && !it.d.box ? "collapsed" : "",
     it.kind === "more" ? "more" : "",
     mix ? "hasmix" : "",
+    state.stepNodes.has(it.d.id) ? "onstep" : "",
   ].join(" ");
 }
 
@@ -725,6 +731,8 @@ function setLevel(level: Level) {
   state.expanded.clear();
   state.focus.clear();
   state.pinned.clear();
+  state.tourStep = null;
+  state.stepNodes.clear();
   recomputeNeighbors();
   const depth: Record<Level, number> = { system: 0, module: 1, file: 2, function: 3 };
   for (const n of graph.nodes) {
@@ -825,7 +833,7 @@ cy.on("mouseover", "node", (evt) => {
     const where = n.kind === "symbol" && n.lines ? `<br><span class="tm">${esc(n.path)}:${n.lines[0]}–${n.lines[1]}</span>` : "";
     const ren = n.renamedFrom ? `<br><span class="tm">from ${esc(n.renamedFrom)}</span>` : "";
     const nb = !s.changedFiles && nbUnder.has(id) ? `<br><span class="tm">Linked to the change by a dependency</span>` : "";
-    const warns = warnUnder.has(id) ? `<br><span class="tm">⚠ ${flagNotes.get(id)?.some((f) => f.level === "warn") ? "Flagged" : "Something inside is flagged"} for a closer look</span>` : "";
+    const warns = warnUnder.has(id) ? `<br><span class="tm">⚠ ${flagNotes.get(id)?.some((f) => f.level === "warn") ? "Worth knowing: see the side panel" : "Something inside is worth knowing"}</span>` : "";
     const ai = (n.ai?.summary ? `<div class="ai">${inline(n.ai.summary)}</div>` : "") + warns;
     const title = n.kind === "symbol" ? n.label : n.path || n.label;
     tip.innerHTML = `<b>${esc(title)}</b><span class="tm">${kindName(n)} · ${STATUS_LABEL[s.status]}</span>${lines}${count}${where}${ren}${nb}${ai}`;
@@ -963,6 +971,12 @@ function renderPanel() {
     h += depRows(agg.members.slice(0, 30));
     if (agg.members.length > 30) h += `<p class="sm">…and ${fmt(agg.members.length - 30)} more</p>`;
   } else {
+    const ts = state.tourStep ? graph.tour?.steps[state.tourStep - 1] : undefined;
+    if (ts) {
+      h += `<div class="onstep-note"><span>Tour step ${state.tourStep} <a href="#tour/${state.tourStep}" data-tour="${state.tourStep}">back to the tour</a></span><b>${inline(ts.ai?.title ?? ts.title)}</b>`;
+      if (state.stepNodes.size > 1) h += `<span class="sm">${state.stepNodes.size} parts, marked on the map</span>`;
+      h += `<button class="x" id="clearstep" aria-label="Stop marking this step" title="Stop marking this step">×</button></div>`;
+    }
     const s = sel ? vs(sel.id)! : rootStats();
     const status: Status = sel ? s.status : s.changedFiles ? "modified" : "unchanged";
     h += `<h2>${sel ? `Selected ${kindName(sel).toLowerCase()}` : "Repository"}</h2>`;
@@ -975,13 +989,13 @@ function renderPanel() {
     if (sel?.kind === "symbol" && sel.lines) h += `<p class="sm">Lines ${sel.lines[0]}–${sel.lines[1]}${sel.status === "deleted" ? " (before the change)" : ""}</p>`;
     if (sel?.renamedFrom) h += `<p class="sm">Renamed from <code>${esc(sel.renamedFrom)}</code></p>`;
     if (sel?.tags.length) h += `<div class="chips">${sel.tags.map((t) => `<span class="chip">${t}</span>`).join("")}</div>`;
-    if (sel?.ai?.summary) h += `<div class="ai"><small>AI summary</small>${inline(sel.ai.summary)}</div>`;
+    if (sel?.ai?.summary) h += `<div class="ai"><small>${sel.status === "unchanged" ? "What it is" : "What changed"}</small>${inline(sel.ai.summary)}</div>`;
     const notes = sel ? [...flagNotes.entries()].filter(([nid]) => isSelfOrDesc(nid, sel.id)).flatMap(([, fs]) => fs) : (graph.ai?.flags ?? []).map((f) => ({ ...f, step: undefined }));
     const uniq = [...new Map(notes.map((f) => [f.text, f])).values()].sort((a, b) => (a.level === b.level ? 0 : a.level === "warn" ? -1 : 1));
     if (uniq.length) {
-      h += `<div class="ai"><small>AI flags</small><ul class="aiflags">${uniq
+      h += `<div class="ai"><small>Worth knowing</small><ul class="aiflags">${uniq
         .slice(0, 6)
-        .map((f) => `<li>${f.level === "warn" ? "⚠" : "ℹ"} ${inline(f.text)}${f.step ? ` <a href="#tour/${f.step}" target="_blank" rel="noopener">step ${f.step}</a>` : ""}</li>`)
+        .map((f) => `<li>${f.level === "warn" ? "⚠" : "ℹ"} ${inline(f.text)}${f.step ? ` <a href="#tour/${f.step}" data-tour="${f.step}">step ${f.step}</a>` : ""}</li>`)
         .join("")}</ul></div>`;
     }
 
@@ -1138,6 +1152,13 @@ async function selectEdge(key: string) {
 
 document.querySelector("aside")!.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
+  if (t.closest("#clearstep")) {
+    state.tourStep = null;
+    state.stepNodes.clear();
+    cy.nodes().removeClass("onstep");
+    renderPanel();
+    return;
+  }
   if (t.closest("#toggle") && state.selected) {
     const id = state.selected;
     if (state.expanded.has(id)) collapseBelow(id, true);
@@ -1288,6 +1309,62 @@ window.addEventListener("resize", () => cy.resize());
 
 // ---------- boot ----------
 
+// ---------- tour ↔ map ----------
+
+// "Show on map" on a tour step opens #map/N here: the step's code is revealed (opened down to
+// the function), marked and selected, with its own neighbors, and a note links back to the step.
+async function showStep(n: number) {
+  const s = graph.tour?.steps[n - 1];
+  const ids = (s?.nodes ?? []).filter((id) => byId.has(id));
+  if (!s || !ids.length) return;
+  // A step's code may sit under a filter (tests, generated files): show it.
+  const hidden = new Set(ids.flatMap((id) => byId.get(id)!.tags).filter((t) => state.hiddenTags.has(t)));
+  if (hidden.size) {
+    for (const box of document.querySelectorAll<HTMLInputElement>("[data-show]")) {
+      const tags = box.dataset.show!.split(",") as Tag[];
+      if (tags.some((t) => hidden.has(t))) {
+        for (const t of tags) state.hiddenTags.delete(t);
+        box.checked = true;
+      }
+    }
+    recomputeStats();
+  }
+  markLevel(null);
+  for (const id of ids) {
+    state.pinned.add(id);
+    reveal(id);
+    if (edgesOf.get(id)?.length) state.focus.add(id);
+  }
+  recomputeNeighbors();
+  state.tourStep = n;
+  state.stepNodes = new Set(ids);
+  state.selected = ids[0]!;
+  state.selEdge = null;
+  cy.elements().unselect();
+  await render();
+  const items = lastItems.filter((i) => state.stepNodes.has(i.d.id));
+  if (items.length) fitTo(items);
+}
+
+// The hash is cleared once handled, so the same step can be shown again after moving around.
+function routeHash() {
+  const m = location.hash.match(/^#map(?:\/(\d+))?/);
+  if (!m) return;
+  history.replaceState(null, "", location.href.split("#")[0]!);
+  if (m[1]) void showStep(Number(m[1]));
+}
+window.addEventListener("hashchange", routeHash);
+
+window.name = tabName("map", meta.commit);
+document.body.addEventListener("click", (e) => {
+  const t = e.target as HTMLElement;
+  const btn = t.closest<HTMLAnchorElement>("#tourbtn");
+  const step = t.closest<HTMLElement>("[data-tour]");
+  if ((!btn && !step) || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  openPage("tour", meta.commit, step ? `#tour/${step.dataset.tour}` : "#tour");
+});
+
 recomputeStats();
 renderHeader();
 markLevel("system");
@@ -1298,8 +1375,8 @@ Promise.race([
   new Promise((r) => setTimeout(r, 1500)),
 ]).then(() => {
   cy.style(buildStyle());
-  render("all");
-});
+  return render("all");
+}).then(routeHash);
 
 // Debug/test handle.
-(window as unknown as { wadid: object }).wadid = { cy, state, render, setLevel, select, selectEdge, lastAggs: () => lastAggs };
+(window as unknown as { wadid: object }).wadid = { cy, state, render, setLevel, select, selectEdge, showStep, lastAggs: () => lastAggs };

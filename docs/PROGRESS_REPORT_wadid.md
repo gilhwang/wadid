@@ -14,19 +14,77 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 | M2: Dependency edges | ✅ Done (no worktrees, D9. C/C++ added, D10) |
 | M3: Function level | ✅ Done |
 | M3.5: Guided tour | ✅ Done (deterministic text, D14. AI text comes with M4) |
-| M4: AI skill | 🟡 M4a done; M4b partly (map flags and one-liners done; Chapters toggle and evaluation set left) |
+| M4: AI skill | 🟡 M4a done; M4b partly (learning reframe, one-liners incl. unchanged code, and the tour → map link done; Chapters view and evaluation set left) |
 | M5: Hardening | ⬜ Not started |
 
-**Next up:** finish M4b:
-- the map's Chapters toggle;
-- thumbs up/down on AI text;
-- the evaluation set (factual accuracy, coverage, quiz).
+**Next up:** finish M4b, learning-first (D17):
+- the map's Chapters view;
+- accept short SHAs in `owner/repo@<sha>` (found running on `e7176ea`);
+- the evaluation set, with an understanding quiz as the primary measure (then factual accuracy and coverage).
 
 Also run the skill end to end from a fresh Claude Code session, and on a big change (the 107-step M2 commit) to test the parts and collapse at scale.
 
 ## Progress log
 
 Newest first. Times are local (EST).
+
+### 2026-12-19 11:38
+`test: run the skill on wadid's own M4 commit; fix: cap long diff lines`
+- **New example:** `docs/example/wadid-e7176ea.html` (and `wadid-e7176ea.enrichment.json`). It is wadid run on its own M4 commit (`e7176ea`: 18 files, +1,834 −249), with the analysis made by the current binary.
+  - The bundle came in 2 parts.
+  - I played the agent and wrote the enrichment under the D17 learning framing: 56 of 56 steps, 68 cited claims (0 dropped), 13 notes, 6 chapters, 12 one-liners (4 of them for unchanged helpers such as `excerpt()`), and the intent with a commit quote.
+  - 15 small steps are marked `collapse`, giving 5 folded pages: 58 steps on 46 pages.
+- **The validator passes loose citations.** All 68 passed, but `citeOk` accepts a range if any excerpt line falls inside it. So I checked every cited range against the file at `e7176ea` and narrowed 3 that were too wide. The report itself carries this as a "Worth knowing" note on `applyEnrichment()`.
+- **Things worth knowing that the run surfaced** (now notes in the report):
+  - `fitCode()` keeps a new function's lines from the top, so the end of a big new function is cut. `applyEnrichment()` is shown only up to line 181 of 276 in the bundle.
+  - Evidence with source `session` is kept without any check.
+  - Chapters are all or nothing.
+  - Any change to tour building changes the tour hash, which invalidates saved enrichments.
+- **Fix: very long diff lines bloated the report to 13.6 MB.** The commit changes the old pytorch example HTML, whose lines are megabytes long, and `capHunks` capped lines per file but not their length.
+  - Stored diff lines are now cut at 500 characters, with "… [N more characters]".
+  - The report is now 2.3 MB, and the enrichment still applies (same tour).
+  - 1 new test. 50 pass, typecheck is clean.
+- **Checked in headless Chromium:** the map, overview, step 9 (6 claims, 4 notes, hover highlights 12 lines), the folded page for steps 6–8, and Show on map for step 15, with the map tab reused. No page errors.
+- **Found:** `wadid analyze o/r@<short sha>` fails (the GitHub API answered 422 for `e7176ea5`, and the git-only fallback needs a full SHA). A full SHA works.
+- **Not a fresh-session test:** I know this code, so this run doesn't show whether `SKILL.md` alone is enough instructions.
+
+### 2026-12-19 11:30
+`feat: M4b learning reframe, one-liners for unchanged code, tour → map link`
+- **Worth knowing, not review flags (D17):**
+  - `SKILL.md` now presents wadid as a learning tool: teach, don't judge. "Flags" become "Worth knowing": behavior that is easy to miss, explained rather than judged. `warn` (⚠) means surprising. The `tests` field now says what the tests show about intended use.
+  - The map panel's "AI flags" list is now "Worth knowing", and its tooltip text changed to match. The tour's "⚠ Worth a closer look" cards now read "⚠ Worth knowing".
+  - The README is updated to match.
+- **One-liners for unchanged code:**
+  - `wadid summary` has a new section, "Unchanged code the change builds on": up to 12 outside definitions the steps call or are called by, with node ids, ranked resolved first, then by how many steps use them. Name matches are marked "check it is the right definition", and tests are left out. Each step's "Outside the change" lines also give node ids.
+  - On pytorch #180455 every outside call is a C++ name match, so a resolved-only list would have been empty. It now lists 12, for example `torch._check` (steps 7–10).
+  - The map's panel labels a one-liner "What changed", or "What it is" for unchanged code.
+- **Tour → map link:** "Show on map" in each step's meta line (not on the overview or recap) opens `#map/N` in the map's tab.
+  - The map reveals the step's nodes, opened down to the function. It lifts a filter if one hid them, marks them with an accent border, selects the first one, and reveals their neighbors.
+  - A note at the top of the panel names the step and links back to it. × clears it, and so does a level button.
+  - The hash is cleared once handled, so the same step can be shown again.
+  - `src/viewer/link.ts`: the map and the tour each name their tab (`wadid-map-<sha>`, `wadid-tour-<sha>`), and every link between them goes to that tab: Start Guided Tour, step links in the panel, "Open the change map", "Explore the change map". A tab already open on the file gets only a hash change, so it keeps its state.
+- **Example:** `docs/example/wadid-b050bbc.html` is re-rendered.
+  - Four review-voiced notes in its enrichment are rewritten as explanations, with the same citations.
+  - Two one-liners for unchanged code were added: `torch._check` and `Context::userEnabledMkldnn`.
+  - Result: 21 claims (0 dropped), 6 notes, 9 node summaries.
+- **Tests:** 1 new summary test (the list, its ranking, name matches marked, tests left out, node ids in step context, an unchanged id accepted by enrich). 49 pass, typecheck is clean.
+- **Checked in headless Chromium** on the pytorch report:
+  - Start Guided Tour, then Show on map on step 5 (a function) and step 11 (a test file), reused the original map tab (2 tabs throughout).
+  - The same step again after a level reset worked, as did the link back to the tour, ×, and a fresh tab opened at `#map/6`.
+  - The unchanged one-liner shows on `_check`, there is no overflow at 390 px, and there are no page errors.
+  - Not checkable headless: whether a real browser brings the reused tab to the front. `focus()` is called, but browsers may ignore it.
+
+### 2026-12-19 11:21
+`plan: wadid is a learning tool, not a review tool; revise M4b (D17)`
+- **D17:** wadid helps the user understand what a change does and how it works. It doesn't judge the change. §1 and §5.1 are reworded to match.
+- **AI notes:** "Review flags" become "Worth knowing": non-obvious behavior explained, not concerns raised.
+- **M4b revised:**
+  - Reframe the notes in `SKILL.md` and the map panel.
+  - One-liners also for the key unchanged code the change builds on.
+  - The Chapters view is a color mode with its own legend, and mixed folders get a striped bar.
+  - A tour → map link ("Show on map"), moved in from future steps.
+- **Evaluation (§5.9):** the understanding quiz is the primary measure, comparing the raw diff, the deterministic tour and the enriched tour. A fresh agent session answers it, checked against a few people. Factual accuracy (target zero false claims) and coverage come second.
+- **Dropped:** thumbs up/down on AI text.
 
 ### 2026-12-18 23:10
 `viewer: drop the red "AI" badge from AI text`

@@ -139,6 +139,13 @@ aside { overflow: auto; border-left: 1px solid var(--line); background: var(--pa
 p.sm { margin: 12px 0 4px; }
 .ai { border-left: 3px solid var(--acc); padding-left: 10px; margin: 10px 0; }
 .ai small { display: block; font-size: 13px; color: var(--muted); }
+/* The tour step shown on the map (#map/N), with a link back to it. */
+.onstep-note { position: relative; display: grid; gap: 2px; margin: 0 0 12px; padding: 8px 34px 8px 12px; border: 1px solid var(--acc); border-radius: 10px; background: var(--card); }
+.onstep-note > span:first-child { font-size: 13px; font-weight: 600; color: var(--acc); }
+.onstep-note > span:first-child a { margin-left: 8px; font-weight: 600; }
+.onstep-note code { font: 0.9em ui-monospace, monospace; }
+.onstep-note .x { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; border-radius: 6px; }
+.onstep-note .x:hover { background: var(--panel); color: var(--ink); }
 .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .acts button, .acts a { display: inline-flex; align-items: center; border: 1px solid var(--ink); background: var(--card); color: var(--ink); border-radius: 10px; min-height: 40px; padding: 0 14px; font-size: 15px; font-weight: 600; text-decoration: none; }
 /* Rows share one column grid, so bars line up whatever the width of the numbers. */
@@ -193,6 +200,7 @@ body.tour { display: block; height: auto; min-height: 100%; }
 .step { outline: none; }
 .sk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 14px; color: var(--muted); }
 .sk .pill { margin: 0; }
+.sk .onmap { margin-left: auto; font-weight: 600; white-space: nowrap; }
 .sp { font: 500 13px ui-monospace, monospace; overflow-wrap: anywhere; }
 .point h2 { font: 800 clamp(22px, 2.6vw, 30px)/1.2 "Red Hat Display", sans-serif; margin: 10px 0 8px; overflow-wrap: anywhere; }
 .purpose { font-size: 18px; line-height: 1.55; margin: 0 0 6px; max-width: 75ch; }

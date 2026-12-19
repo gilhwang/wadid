@@ -5,7 +5,7 @@ import { applyEnrichment, EnrichmentError, tourHash, type Enrichment } from "../
 import { buildSummary, enrichmentTemplate } from "../src/summary.ts";
 import { buildTour } from "../src/tour.ts";
 import type { Graph } from "../src/types.ts";
-import { sample } from "./fixture.ts";
+import { call, sample, sym } from "./fixture.ts";
 
 function graph(): Graph {
   const g = sample();
@@ -35,6 +35,32 @@ test("summary: numbered code lines, the outline and the binding ids", () => {
   expect(md).not.toContain("Tests outside the change"); // test_caller() is a step of its own
   expect(md).toContain("Caller now adds the **helper** answer."); // the full description, as evidence
   expect(md).not.toContain("### Step 1 ·"); // no step for the overview or recap
+});
+
+test("summary: unchanged code the change builds on, with node ids for one-liners", () => {
+  const g = graph();
+  // util() is unchanged and used by two steps; size() is a name match, and test_util() is a test.
+  g.nodes.push(sym("src/u.py", "util", "function", "unchanged", [1, 3]), sym("src/u.py", "size", "function", "unchanged", [5, 6]), sym("tests/test_u.py", "test_util", "function", "unchanged", [1, 2]));
+  g.edges.push(
+    call(CALLER, "sym:src/u.py#util", "unchanged"),
+    call("sym:src/b.py#helper", "sym:src/u.py#util", "added"),
+    { ...call(CALLER, "sym:src/u.py#size", "unchanged"), confidence: "inferred" },
+    call("sym:tests/test_u.py#test_util", "sym:src/b.py#helper", "unchanged"),
+  );
+  const md = buildSummary(g).parts[0]!;
+  const order = g.tour!.steps.map((s) => s.id);
+  const [a, b] = [order.indexOf("sym:src/b.py#helper") + 1, order.indexOf(CALLER) + 1].sort((x, y) => x - y);
+  expect(md).toContain("## Unchanged code the change builds on");
+  expect(md).toContain(`- \`sym:src/u.py#util\` · \`util()\` in \`src/u.py\` · steps ${a}, ${b}`);
+  const list = md.slice(md.indexOf("## Unchanged code"), md.indexOf("## Steps"));
+  // A name match comes after resolved calls, marked; tests aren't listed.
+  expect(list.indexOf("`size()`")).toBeGreaterThan(list.indexOf("`util()`"));
+  expect(list).toContain("`size()` in `src/u.py` · step " + (order.indexOf(CALLER) + 1) + " · matched by name");
+  expect(list).not.toContain("test_util");
+  expect(md).toContain("calls `util()` in `src/u.py` (resolved; node `sym:src/u.py#util`)");
+  // The listed ids are valid node ids for enrichment.
+  const r = applyEnrichment(g, base(g, { nodes: { "sym:src/u.py#util": { summary: "Parses a config line." } } }));
+  expect(r.graph.nodes.find((n) => n.id === "sym:src/u.py#util")!.ai).toEqual({ summary: "Parses a config line." });
 });
 
 test("summary: big changes split into parts, each under budget", () => {

@@ -46,11 +46,42 @@ function context(g: Graph, s: TourStep, stepOfNode: Map<string, number>, opts: S
       continue;
     }
     const sig = opts.signature?.(other);
-    outside.push({ text: `${into ? "called by" : "calls"} ${tick(other.label)} in ${tick(other.path)} (${how})${sig ? `: ${tick(sig)}` : ""}`, sure: e.confidence !== "inferred" });
+    outside.push({ text: `${into ? "called by" : "calls"} ${tick(other.label)} in ${tick(other.path)} (${how}; node ${tick(other.id)})${sig ? `: ${tick(sig)}` : ""}`, sure: e.confidence !== "inferred" });
   }
   // Resolved calls first: a name match to a common name like `size()` is often wrong.
   const ranked = [...outside.filter((o) => o.sure), ...outside.filter((o) => !o.sure)].map((o) => o.text);
   return { outside: ranked.slice(0, 6), more: Math.max(0, ranked.length - 6), tests: tests.slice(0, 6) };
+}
+
+// Unchanged code the change builds on: definitions outside the change that its steps call or are
+// called by, most-used first (tests left out). Resolved calls rank first; a name match (common
+// in C++, where calls on objects can't be resolved) is marked, since it may be the wrong
+// definition. A reader meets these while reading, so the agent may give them a one-liner too
+// (PLAN §5.2).
+const CONTEXT_LIST = 12;
+function buildsOn(g: Graph, stepOfNode: Map<string, number>): string[] {
+  const byId = new Map(g.nodes.map((n) => [n.id, n]));
+  const uses = new Map<string, { steps: Set<number>; sure: boolean }>();
+  for (const e of g.edges) {
+    if (e.kind !== "call") continue;
+    for (const [a, b] of [[e.from, e.to], [e.to, e.from]] as const) {
+      const step = stepOfNode.get(a);
+      const n = byId.get(b);
+      if (!step || stepOfNode.has(b) || n?.kind !== "symbol" || n.tags.includes("test")) continue;
+      const u = uses.get(b) ?? { steps: new Set<number>(), sure: false };
+      u.steps.add(step);
+      u.sure ||= e.confidence !== "inferred";
+      uses.set(b, u);
+    }
+  }
+  return [...uses]
+    .sort((a, b) => Number(b[1].sure) - Number(a[1].sure) || b[1].steps.size - a[1].steps.size || a[0].localeCompare(b[0]))
+    .slice(0, CONTEXT_LIST)
+    .map(([id, u]) => {
+      const n = byId.get(id)!;
+      const list = [...u.steps].sort((x, y) => x - y);
+      return `- ${tick(id)} · ${tick(n.label)} in ${tick(n.path)} · step${list.length > 1 ? "s" : ""} ${list.join(", ")}${u.sure ? "" : " · matched by name: check it is the right definition"}`;
+    });
 }
 
 function codeLines(ex: ExLine[]): { text: string; changed: boolean }[] {
@@ -168,6 +199,15 @@ export function buildSummary(g: Graph, opts: SummaryOptions = {}): Summary {
     "Deterministic order: a step comes after the steps it depends on (calls, then imports); tests and docs last. Chapters must keep this order.",
     ...steps.map((s, i) => `${i + 1}. \`${s.id}\` · ${s.title}${isEnd(s) ? "" : ` · ${s.status} · +${s.added} −${s.deleted}`}`),
   ];
+  const context = buildsOn(g, stepOfNode);
+  if (context.length) {
+    outline.push(
+      "",
+      "## Unchanged code the change builds on",
+      "Not part of the change, but the reader meets it on the way: the steps listed call it or are called by it. Give the ones a reader needs to know a `nodes` one-liner saying what it is and does.",
+      ...context,
+    );
+  }
 
   // Parts: the first carries the change and the outline; every part carries the header.
   const partChars = (opts.partBudget ?? DEFAULT_PART_BUDGET) * CHARS_PER_TOKEN;

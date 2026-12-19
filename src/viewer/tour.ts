@@ -9,6 +9,7 @@
 import { excerpt, type ExLine } from "../excerpt.ts";
 import type { PackedGraph } from "../pack.ts";
 import type { Chapter, Cite, Status, TourCode, TourStep } from "../types.ts";
+import { openPage, tabName } from "./link.ts";
 
 // The tour needs only metadata, changed nodes and hunks, so the edges and unchanged files are
 // never unpacked.
@@ -81,7 +82,9 @@ document.body.innerHTML = `
 const ref = meta.source.kind === "pr" ? `PR #${meta.source.number}` : `commit ${meta.commit.slice(0, 7)}`;
 document.getElementById("ref")!.innerHTML =
   `<a href="https://github.com/${esc(meta.repo)}" target="_blank" rel="noopener">${esc(meta.repo)}</a> · <a href="${esc(meta.source.url)}" target="_blank" rel="noopener">${esc(ref)}</a>`;
-(document.getElementById("maplink") as HTMLAnchorElement).href = location.href.split("#")[0]!;
+(document.getElementById("maplink") as HTMLAnchorElement).href = "#map";
+document.getElementById("maplink")!.dataset.map = "";
+window.name = tabName("tour", meta.commit);
 const h1 = document.getElementById("title")!;
 h1.textContent = meta.message.split("\n")[0]!;
 h1.title = meta.message;
@@ -136,13 +139,16 @@ const citeText = (c: Cite) => `${c.side === "base" ? "old " : ""}line${c.lines[0
 const citeAttr = (cites: Cite[] | undefined, stepNo: number) => (cites?.length ? ` data-cites="${esc(JSON.stringify(cites))}" data-step="${stepNo}"` : "");
 const citeChips = (cites: Cite[] | undefined) => (cites?.length ? ` <span class="cites">${cites.map((c) => `<span>${esc(citeText(c))}</span>`).join("")}</span>` : "");
 
-function header(s: TourStep): string {
+// The step's meta line, with "Show on map": the map (in its own tab) reveals and marks the step's
+// code, so the reader sees where it sits and what it touches.
+function header(s: TourStep, stepNo: number): string {
   const isEnd = s.kind === "overview" || s.kind === "recap";
   let h = `<div class="sk">`;
   if (!isEnd) h += `<span class="pill p${PILL[s.status]}">${STATUS_LABEL[s.status]}</span>`;
   if (s.kind !== "symbol") h += `<span>${KIND_LABEL[s.kind]}</span>`;
   if (s.path) h += `<span class="sp">${esc(s.path)}</span>`;
   if (!isEnd && (s.added || s.deleted)) h += `<span><span class="plus">+${fmt(s.added)}</span> <span class="minus">−${fmt(s.deleted)}</span></span>`;
+  if (!isEnd && s.nodes.length) h += `<a class="onmap" href="#map/${stepNo}" data-map="${stepNo}" title="Open the change map at this step">Show on map</a>`;
   return h + `</div>`;
 }
 
@@ -159,7 +165,7 @@ function stepBody(s: TourStep, stepNo: number, folded = false): string {
     h += `<section class="what"><h3>What it does</h3>${factsList(s)}</section>`;
   }
   if (a?.flags?.length) {
-    h += `<section class="flags">${a.flags.map((f) => `<div class="flag ${f.level}"${citeAttr(f.cites, stepNo)}><b>${f.level === "warn" ? "⚠ Worth a closer look" : "ℹ Note"}</b> ${rich(f.text)}${citeChips(f.cites)}</div>`).join("")}</section>`;
+    h += `<section class="flags">${a.flags.map((f) => `<div class="flag ${f.level}"${citeAttr(f.cites, stepNo)}><b>${f.level === "warn" ? "⚠ Worth knowing" : "ℹ Note"}</b> ${rich(f.text)}${citeChips(f.cites)}</div>`).join("")}</section>`;
   }
   if (a?.tests) h += `<p class="tests"><b>Tests:</b> ${rich(a.tests)}</p>`;
   if (a && (a.title || a.purpose || a.behavior?.length) && (s.details.length || s.purpose)) {
@@ -191,7 +197,7 @@ function overviewBody(s: TourStep): string {
   }
   if (ai.glossary?.length) h += `<section class="what"><h3>Terms</h3><dl class="gloss">${ai.glossary.map((g) => `<dt>${rich(g.term)}</dt><dd>${rich(g.text)}</dd>`).join("")}</dl></section>`;
   const warns = [...(ai.flags ?? []), ...steps.flatMap((x) => x.ai?.flags ?? [])].filter((f) => f.level === "warn").length;
-  if (warns) h += `<p class="sm">${warns} ${warns === 1 ? "step is" : "places are"} flagged ⚠ along the way.</p>`;
+  if (warns) h += `<p class="sm">${warns} surprising ${warns === 1 ? "detail is" : "details are"} marked ⚠ Worth knowing along the way.</p>`;
   h += `<section class="what"><h3>How this tour works</h3>${factsList(s)}</section>`;
   return h;
 }
@@ -202,7 +208,7 @@ function recapBody(s: TourStep): string {
   if (ai.recap) h += ai.recap.split(/\n\s*\n/).map((p) => `<p class="purpose">${rich(p)}</p>`).join("");
   h += `</section>`;
   if (ai.flags?.length) {
-    h += `<section class="flags"><h3>Across the change</h3>${ai.flags.map((f) => `<div class="flag ${f.level}"><b>${f.level === "warn" ? "⚠ Worth a closer look" : "ℹ Note"}</b> ${rich(f.text)}</div>`).join("")}</section>`;
+    h += `<section class="flags"><h3>Across the change</h3>${ai.flags.map((f) => `<div class="flag ${f.level}"><b>${f.level === "warn" ? "⚠ Worth knowing" : "ℹ Note"}</b> ${rich(f.text)}</div>`).join("")}</section>`;
   }
   h += `<section class="what"><h3>${rich(s.purpose)}</h3>${s.details.length ? `<ul class="recap">${s.details.map((d) => `<li>${rich(d)}</li>`).join("")}</ul>` : ""}</section>`;
   return h;
@@ -214,7 +220,7 @@ function collapsedBody(p: Page): string {
   let h = `<section class="point"><h2>${n} mechanical steps</h2><p class="purpose">Small, repetitive changes, folded together. Open one to see its code.</p></section><div class="folded">`;
   for (let i = p.first; i <= p.last; i++) {
     const s = steps[i - 1]!;
-    h += `<details class="fold" id="step-${i}"><summary><span class="sm">Step ${i}</span> ${rich(s.ai?.title ?? s.title)}</summary>${header(s)}${stepBody(s, i, true)}</details>`;
+    h += `<details class="fold" id="step-${i}"><summary><span class="sm">Step ${i}</span> ${rich(s.ai?.title ?? s.title)}</summary>${header(s, i)}${stepBody(s, i, true)}</details>`;
   }
   return h + `</div>`;
 }
@@ -242,11 +248,11 @@ function renderStep() {
   }
   if (p.first !== p.last) h += collapsedBody(p);
   else {
-    h += header(s);
+    h += header(s, p.first);
     h += s.kind === "overview" ? overviewBody(s) : s.kind === "recap" ? recapBody(s) : stepBody(s, p.first);
   }
   if (s.kind === "overview" && pages.length > 1) h += `<p class="start"><button class="primary" data-go="${pages[1]!.first}">Start with step ${pages[1]!.first} <span aria-hidden="true">→</span></button></p>`;
-  if (s.kind === "recap") h += `<p class="start"><a class="back" href="${esc(location.href.split("#")[0]!)}">Explore the change map</a> <button data-go="1">Back to the start</button></p>`;
+  if (s.kind === "recap") h += `<p class="start"><a class="back" href="#map" data-map="">Explore the change map</a> <button data-go="1">Back to the start</button></p>`;
   el.innerHTML = h;
 }
 
@@ -314,6 +320,14 @@ document.getElementById("prev")!.addEventListener("click", () => goPage(current 
 document.getElementById("next")!.addEventListener("click", () => goPage(current + 1));
 document.body.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
+  // Links to the map open it in its own tab (a plain click; a middle-click opens a new one).
+  const toMap = t.closest<HTMLElement>("[data-map]");
+  if (toMap) {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    openPage("map", meta.commit, toMap.dataset.map ? `#map/${toMap.dataset.map}` : "#map");
+    return;
+  }
   const goTo = t.closest<HTMLElement>("[data-go]");
   if (goTo) {
     e.preventDefault();
