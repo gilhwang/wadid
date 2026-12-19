@@ -4,6 +4,7 @@
 import viewerJs from "../dist/viewer.js" with { type: "text" };
 import viewerCss from "./viewer/style.css" with { type: "text" };
 import { packGraph } from "./pack.ts";
+import { buildTour } from "./tour.ts";
 import type { Graph } from "./types.ts";
 
 const BODY = `
@@ -14,7 +15,10 @@ const BODY = `
       <button data-theme-choice="auto" title="Follow the system theme">Auto</button><button data-theme-choice="light">Light</button><button data-theme-choice="dark">Dark</button>
     </div>
   </div>
-  <h1 id="title"></h1>
+  <div class="titlerow">
+    <h1 id="title"></h1>
+    <a class="tourbtn" id="tourbtn" href="#tour" target="_blank" rel="noopener">Start Guided Tour</a>
+  </div>
   <div class="meta" id="meta"></div>
   <div class="figs" id="figs"></div>
 </header>
@@ -48,6 +52,8 @@ const BODY = `
 export { packGraph } from "./pack.ts";
 
 export function renderHtml(graph: Graph): string {
+  // graph.json files written before the tour existed get one built here.
+  if (!graph.tour) graph = { ...graph, tour: buildTour(graph) };
   // Keep the inlined JSON and JS from closing the <script> element early.
   const json = JSON.stringify(packGraph(graph)).replace(/</g, "\\u003c");
   const js = viewerJs.replace(/<\/script/gi, "<\\/script");

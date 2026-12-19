@@ -91,6 +91,44 @@ export interface Graph {
   edges: GraphEdge[];
   groups: unknown[];
   hunks?: Record<string, { hunks: Hunk[]; truncated?: boolean }>; // diff per changed file (head path)
+  tour?: Tour; // the guided tour (tour.ts); render builds it when an older graph.json lacks it
+}
+
+// ---------- guided tour ----------
+
+// Which part of a file's diff a step shows (see excerpt.ts).
+export interface TourCode {
+  path: string; // head path (base path for deleted files), the key into Graph.hunks
+  whole?: boolean; // every changed line of the file
+  head?: [number, number] | null; // head-side line range for "+" lines
+  base?: [number, number] | null; // base-side line range for "-" lines
+  skipHead?: [number, number][]; // ranges covered by other steps
+  skipBase?: [number, number][];
+  label?: string; // e.g. "Declaration" / "Definition" when a step shows several places
+}
+
+export type TourStepKind = "overview" | "symbol" | "file" | "rest" | "group" | "recap";
+
+// One step of the tour. The text is deterministic (built from the graph); `ai` holds optional
+// enrichment (M4) that the viewer shows instead when present. Step ids are stable across runs.
+export interface TourStep {
+  id: string; // "overview", "recap", a node id ("sym:…", "file:…"), "rest:<path>" or "group:<name>"
+  kind: TourStepKind;
+  status: Status;
+  title: string; // the main point, e.g. "Add function `foo()`"
+  purpose: string; // one or two sentences: what this is and where it fits
+  details: string[]; // short bullets (calls, callers, imports, members). `code` spans; "step N" becomes a link
+  code: TourCode[];
+  nodes: string[]; // graph node ids the step covers
+  path?: string; // the file it lives in
+  added: number;
+  deleted: number;
+  ai?: { title?: string; purpose?: string; details?: string[] };
+}
+
+export interface Tour {
+  version: 1;
+  steps: TourStep[]; // in reading order: overview first, recap last
 }
 
 // One changed file, as reported by `git diff --numstat --name-status`.

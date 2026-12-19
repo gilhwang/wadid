@@ -52,6 +52,18 @@ In the viewer:
   selected node's own dependencies, and, for a file or function, **Open diff** shows its hunks.
 - Generated and vendored files are hidden by default. Tests and docs can be hidden too.
 
+**Start Guided Tour** (the green button in the header) opens the change as a step-by-step
+walkthrough in a new tab, one step at a time. Move between steps with the arrow keys or the round
+← → buttons. The buttons float at the left and right edges and never move, so you can click through
+several steps in the same spot.
+
+- Steps follow the dependencies, so new or changed types, helpers and declarations come before the
+  code that uses them. Tests and docs come last.
+- Each step gives the main point, then what the change does (the calls it adds or drops, who calls
+  it, and the code's own leading comment), then the code.
+- An overview opens the tour, quoting the PR description or commit body, and a recap closes it.
+- The text is built from the graph alone, without AI. The tour is stored in `graph.json` as `tour`.
+
 Languages with edges and functions: TypeScript/JavaScript, Python, Go and C/C++. Other files still
 show up at file level.
 

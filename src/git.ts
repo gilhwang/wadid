@@ -96,6 +96,7 @@ interface ApiCommit {
 interface ApiPull {
   html_url: string;
   title: string;
+  body: string | null;
   user: { login: string };
   head: { sha: string };
   base: { ref: string; repo: { full_name: string } };
@@ -142,7 +143,8 @@ async function resolveWithApi(t: Target): Promise<Resolved> {
     repo: t.repo,
     head: pr.head.sha,
     base: cmp.merge_base_commit.sha,
-    message: pr.title,
+    // Like a commit message: subject, blank line, then the description (the tour's overview reads it).
+    message: pr.body?.trim() ? `${pr.title}\n\n${pr.body.trim()}` : pr.title,
     author: { name: pr.user.login, login: pr.user.login },
     source: { kind: "pr", url: pr.html_url, number: t.number },
   };

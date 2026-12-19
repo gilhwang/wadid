@@ -268,7 +268,8 @@ function findType(node: Node, type: string): Node | null {
 function findFunctionDeclarator(node: Node | null): Node | null {
   for (let n = node; n; ) {
     if (n.type === "function_declarator") return n;
-    n = n.childForFieldName("declarator");
+    // `Tensor& foo()`: tree-sitter-cpp gives reference_declarator no "declarator" field.
+    n = n.childForFieldName("declarator") ?? (n.type === "reference_declarator" ? n.namedChildren.at(-1) ?? null : null);
   }
   return null;
 }

@@ -177,6 +177,26 @@ void S::g() { f(); }
   ]);
 });
 
+test("symbols: C++ functions returning a reference, with preprocessor lines and macros inside", async () => {
+  const src = `namespace at { namespace native {
+Tensor& out_fn(const Tensor& self, Tensor& result) {
+#ifndef X
+  static int a = 1;
+#endif
+  #define M(t) \\
+  auto v = t;  \\
+  use(v);
+  M(1);
+  return result;
+}
+const Tensor* ptr_fn() { return nullptr; }
+}}`;
+  expect(brief(await extractSymbols("cpp", src))).toEqual([
+    "function at::native::out_fn 2-11 [M]",
+    "function at::native::ptr_fn 12-12 []",
+  ]);
+});
+
 test("symbols: TypeScript and Go", async () => {
   expect(brief(await extractSymbols("typescript", `export class C { m() { this.n(); f(); } n = () => 1; }\nexport function f() { new C(); }\nconst g = (x: number) => f();`))).toEqual([
     "class C 1-1 []",

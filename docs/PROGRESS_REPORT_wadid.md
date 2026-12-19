@@ -4,7 +4,7 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 
 ## Current status
 
-**Phase:** M2 (dependency edges) and M3 (function level) work end to end on pytorch PR #180455, and are pushed to `main`.
+**Phase:** M2 (dependency edges) and M3 (function level) are on `main`. The guided tour (M3.5) works end to end on pytorch PR #180455 and on this repo's M2 commit.
 
 | Milestone | Status |
 |---|---|
@@ -13,14 +13,45 @@ Plan: [PLAN_wadid.md](PLAN_wadid.md)
 | M1: File-level change map | ✅ Done |
 | M2: Dependency edges | ✅ Done (no worktrees, D9. C/C++ added, D10) |
 | M3: Function level | ✅ Done |
+| M3.5: Guided tour | ✅ Done (deterministic text, D14. AI text comes with M4) |
 | M4: AI skill | ⬜ Not started |
 | M5: Hardening | ⬜ Not started |
 
-**Next up:** M4, the AI skill: `SKILL.md`, `wadid summary`, the enrichment schema and its validation, grouping, labels and surprise flags, the standalone API mode, and `install-skill`.
+**Next up:** M4, the AI skill: `SKILL.md`, `wadid summary`, the enrichment schema and its validation, grouping, labels and surprise flags, the standalone API mode, and `install-skill`. M4 should also write each tour step's purpose and explanation (`tour.steps[].ai`).
 
 ## Progress log
 
 Newest first. Times are local (EST).
+
+### 2026-12-18 22:33
+`viewer: tour Previous/Next as fixed round arrow buttons at the side edges`
+- Previous and Next are now round ← → buttons, fixed at the left and right edges of the window and centered vertically. Next is green. The sticky footer is gone.
+- The buttons never move between steps or while scrolling, so the reader can skip several steps by clicking in one spot. At the first and last step a button is dimmed and disabled, but stays in place.
+- The content is padded so the buttons never cover it: beside the 1040 px column on wide screens, 84 px padding up to 1220 px, and 40 px buttons with 52 px padding at 640 px and below. The keyboard hint moved next to the progress bar.
+- Checked in headless Chromium at 1440, 1000 and 390 px wide: the Next button's position is the same across 12 clicks, including after scrolling. The content never sits under a button, nothing overflows horizontally, and there are no page errors. `docs/example/wadid-b050bbc.html` was re-rendered.
+
+### 2026-12-18 22:27
+`feat: guided tour (step-by-step walkthrough in dependency order)`
+- **Tour builder** (`src/tour.ts`, D14), stored in `graph.json` as `tour`. `render` builds it for older graphs that lack one.
+  - **Steps:** one per changed function or class. Methods of a new class stay with the class. A file's changes outside any symbol (imports, constants, macros) form a "top-level" step, unless they are only blank lines. Files without symbols, tests and docs get one step per file. Generated and vendored files share one group step.
+  - **Merges:** a C/C++ declaration joins its definition (same file stem, same qualified name), and overloads join each other. A function deleted in one file and added under the same name in another becomes one "Move" step, showing before and after. Consecutive tiny changes (up to 4 lines, up to 6 per step) in one file share a step. Classes never do, so a type always gets its own step before its uses.
+  - **Order:** a depth-first walk that emits each step after its dependencies. Calls come first, then a file's top-level step before its symbols, then imports between files. Cycles are cut where the walk meets them. Definition and build files (YAML, JSON, proto, CMake…) come first, then code, tests and docs.
+  - **Text** (deterministic): the main point (for example "Add function `x()`" or "Move function `x()` to `y.ts`") and a purpose sentence with where the code is and which later steps use it (exact calls only). Then bullets: calls added or dropped, new, existing or lost callers (name-only matches are marked "matched by name", and callers on both sides count as kept), imports, folded members, and the leading comment or docstring of the added code. The overview quotes the PR description or commit body, cleaned of templates and trailers. The recap lists every step.
+- **Excerpts** (`src/excerpt.ts`, shared with the viewer): a step's own changed lines (head range for `+`, base range for `-`) minus ranges that other steps cover, with 3 lines of context. Symbol ranges grow upward over leading comments and `template <…>` lines. Line counts fall back to the graph when the embedded diff was cut short.
+- **Tour page** (`src/viewer/tour.ts`, D15): a green **Start Guided Tour** button at the right of the header title opens `#tour` of the same HTML file in a new tab. `src/viewer/index.ts` picks the page by hash, so the tour never loads the map code.
+  - Each step shows a status pill, path and line counts, then the main point and purpose, then "What it does", then the code: diff blocks with line numbers and a "View on GitHub" link, capped at 80 lines with a "Show all" button.
+  - Moving between steps: ← and → (also Home and End), Previous and Next buttons in a sticky footer, and "step N" text as links. The step is kept in the URL (`#tour/N`), and the page has a progress bar and the shared theme switch. AI text from `ai` replaces the deterministic text when present.
+- **PR descriptions** are now fetched (`pr.body`) and kept in `meta.message` after the title, like a commit body.
+- **Fix** (`src/lang/symbols.ts`): C++ functions that return a reference (`Tensor& foo()`) were not found as symbols, because tree-sitter-cpp gives `reference_declarator` no `declarator` field. On pytorch PR #180455 this recovers `_int_mm_dtype_out_cpu` (85 lines, previously unattributed), and the PR's call edges go from +11 to +24.
+- **Results:** pytorch PR #180455 gives 13 steps: overview → `native_functions.yaml` → `_mkldnn_matmul_i8i8_dtype_with_primitive()` → `mkldnn_matmul_i8i8_dtype()` (declaration plus 2 definitions) → `_int_mm_dtype_out_cpu()` → `_int_mm_dtype_cpu()` → `decompose_int_mm_dtype()` → `common_meta_int_mm()` → `meta__int_mm()` → `meta__int_mm_dtype()` → 2 test files → recap. This repo's M2 commit (+2,785 −284 lines, 22 files) gives 107 steps, including the `packGraph()` move.
+- **docs/example/wadid-b050bbc.html** was re-rendered with the tour and the PR description (5.5 MB).
+- **Tests:** 39 pass (7 new in `test/tour.test.ts`, 1 new C++ symbol test). They cover step order, declaration and definition merging, new classes keeping their methods, step-number links, comment and description extraction, excerpts with skipped ranges, blank-only leftovers, graphs without hunks, moves and tiny-step grouping. Typecheck is clean, and the binary builds and renders the button.
+  - Checked in headless Chromium: the button opens a new tab, arrows, step links, deep links, End/disabled Next, dark mode and 390 px width (no overflow) all work, and there are no page errors. An M1-era `graph.json` with no symbols or hunks also renders a tour.
+- **Known limits:**
+  - The text states facts, not intent (that is M4).
+  - Big changes make long tours (107 steps for 2.8k lines).
+  - Order between unrelated steps falls back to path order.
+  - Steps don't yet highlight their nodes on the map.
 
 ### 2026-12-17 22:23
 `feat: M2 dependency edges + M3 function level (tested on pytorch/pytorch#180455)`

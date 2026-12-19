@@ -46,6 +46,7 @@ In the viewer:
 - Toggles: full codebase on/off, AI component grouping on/off (when enrichment exists), hide tests/generated/vendor files.
 - A side panel lists the added and removed dependencies. Clicking one highlights the edge.
 - From function level, "Open diff" shows the actual hunk, as the last step of the drill-down.
+- **Start Guided Tour** (a green button in the header) opens the change as a walkthrough in a new tab: one step at a time, moved through with the arrow keys. Steps follow the dependencies (definitions before their uses, tests last). Each step gives the main point, then what the change does, then the code. An overview opens the tour and a recap closes it (D14, D15).
 
 ## 4. Architecture
 
@@ -114,6 +115,7 @@ The CLI never depends on the AI for correctness. The AI makes the map **readable
 - **Optional component grouping:** proposes human-meaningful components ("Billing", "Auth", "Web UI") across directories. This is shown only when the user turns on the "AI grouping" toggle. The default System level is always the top-level directories.
 - **Labels:** a one-line "what changed and why" for each changed node, at every zoom level (for parents, the summary of their children).
 - **Change intent tags:** feature / refactor / fix / test / config / rename-only.
+- **Tour text:** the purpose and explanation of each guided-tour step (`tour.steps[].ai`), written over the deterministic order and facts (D14).
 - **Surprise flags:** changes outside the apparent intent of the commit ("this commit is about billing, but it also touched `auth/session.ts`"), new dependency cycles, new cross-layer edges.
 
 ### 5.2 How the AI stays grounded
@@ -164,13 +166,14 @@ First-wave languages: **TypeScript/JavaScript, Python, Go, C/C++** (C/C++ added 
 | M1 | **File-level change map** (no parsing) | Top-level-directory hierarchy, color by status, size by churn, semantic zoom over system/module/file, "+N more" placeholders and expand on demand, single HTML output. With no edges yet, the default view is changed nodes only (neighbors arrive in M2). *Useful on its own.* |
 | M2 | Dependency edges | Parent/commit worktrees, import extraction + resolution (TS/JS, Python, Go), before/after edge diff, highlighted added/removed edges, aggregation up the hierarchy, **default view becomes changed + direct neighbors** |
 | M3 | Function level | tree-sitter symbols, hunk→symbol mapping, symbol status, heuristic call edges with confidence marking, diff-hunk drill-down |
+| M3.5 | Guided tour | Steps from the changed symbols and files, dependency order (calls, then imports), declaration + definition and moved functions merged, tiny neighbors grouped, deterministic text, a tour page at `#tour` in the same HTML (D14, D15) |
 | M4 | AI skill | `SKILL.md`, `wadid summary`, enrichment schema + validation, grouping/labels/surprise flags, standalone API mode, `install-skill` |
 | M5 | Hardening | Renames/moves (similarity matching), workspace detection, performance on monorepos, noise rules, tests on real AI-generated commits |
 
 ## 9. Future steps (beyond the Change Map)
 The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 - **"How does it behave now?"**: before/after flow or sequence diagrams for the changed entry points.
-- **Guided tour**: an AI-ordered walkthrough of the change, step by step across the map.
+- **Guided tour**: brought into scope as M3.5 (D14). Still to come: AI-written step text (M4), and steps that highlight their nodes on the map.
 - **Risk overlay**: test coverage of changed nodes, public API changes, new cycles.
 - **More inputs**: commit ranges (PRs are supported since M1, D6), and uncommitted local changes ("what did you *just* do?" right after an agent session).
 - **More platforms**: macOS and Windows binaries (Bun cross-compiles; needs path handling, cache location and `git` detection per OS, plus Homebrew/winget/scoop packaging).
@@ -192,6 +195,8 @@ The Change Map answers **"where"**. Later views can reuse the same `graph.json`:
 | D11 | **Import-only parsing is lexical** (per-language scanners), not tree-sitter. On all of pytorch it takes 0.5 s, against 24 s for tree-sitter. Tree-sitter runs only for the full parses (symbols and calls) of changed files and their neighbors. | 2026-12-17 |
 | D12 | **Layout per box (refines D8).** A box whose children are linked by an arrow gets ELK `layered` (left to right, components packed). A box without links keeps `rectpacking`. ELK's hierarchical layered mode is not used, because it stacks unlinked boxes into one tall column. Arrows are drawn by Cytoscape, not routed by ELK. | 2026-12-17 |
 | D13 | **Git-only fallback** when the GitHub API fails (rate limits, proxies). A commit needs a full SHA. A PR uses `refs/pull/N/head`, and the merge base comes from deepening a commits-only (`tree:0`) side clone against the default branch. The PR title isn't in git, so the head commit's subject stands in for it. | 2026-12-17 |
+| D14 | **Guided tour: deterministic order and text, AI on top.** Steps come from the changed symbols and files and are ordered by a depth-first walk that emits a step after its dependencies: calls first, then a file's top-level changes before its symbols, then imports. Cycles are cut where the walk meets them. Classes keep their own step, so a type comes before the code that uses it. The text is built from the graph (calls added or dropped, callers, the leading comment of the added code, the PR description). A true "why" needs the AI, so each step has an `ai` slot that M4 fills, and the viewer shows it when present. | 2026-12-18 |
+| D15 | **The tour is a second page of the same HTML file** (`#tour/N`), opened in a new tab. The report stays one self-contained file. One script picks the page by the URL hash, and the tour page never loads the map code. | 2026-12-18 |
 
 ## 11. Open questions
 None right now.

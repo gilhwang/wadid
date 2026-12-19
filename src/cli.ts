@@ -8,6 +8,7 @@ import { analyzeDeps } from "./deps.ts";
 import { diffFiles, ensureCache, fetchCommits, listBlobs, listFiles, resolveTarget } from "./git.ts";
 import { buildGraph } from "./graph.ts";
 import { renderHtml } from "./render.ts";
+import { buildTour } from "./tour.ts";
 import { parseTarget } from "./resolve.ts";
 import type { Graph } from "./types.ts";
 
@@ -94,7 +95,7 @@ async function analyze(input: string, opts: { deps: boolean }): Promise<Graph> {
     log(`Dependencies and symbols in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   }
 
-  return buildGraph({
+  const graph = buildGraph({
     meta: {
       repo: `${r.owner}/${r.repo}`,
       commit: r.head,
@@ -109,6 +110,8 @@ async function analyze(input: string, opts: { deps: boolean }): Promise<Graph> {
     changes,
     deps,
   });
+  graph.tour = buildTour(graph);
+  return graph;
 }
 
 function defaultOutDir(g: Graph): string {
